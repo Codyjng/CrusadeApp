@@ -1,0 +1,55 @@
+{
+  "campaign_name": "Tyrannic War 1",
+  "slug": "chyron-iii",
+  "sections": [
+    {
+      "order": 1,
+      "title": "Intro",
+      "revealed": true,
+      "reveal_after_phase": null,
+      "html": "<p>In the South West region of the <a href=\"https://wh40k.lexicanum.com/wiki/Chalnath_Expanse\" target=\"_blank\" rel=\"noopener\">Chalnath Expanse</a> in the <a href=\"https://wh40k.lexicanum.com/wiki/Ultima_Segmentum\" target=\"_blank\" rel=\"noopener\">Ultima Segmentum</a>, by the K&rsquo;ail Plant system, the Chyron system has become the next target of one of the many tendrils of Tyranid Hive Fleet Leviathan.</p><p>The Chyron system represents one of the gateway systems to the larger Chalnath Expanse where both Tau, Chaos, and Imperium have beach heads and strategically important systems. The Chyron system is important due to the biomass reserves being enough to fuel any tendril to many of the other key systems.</p><p>The appearance of this tendril has forced a truth with the imperial forces on the planet, and the Tau science exploration fleet that happened to be in the area when the first Tyranid scout vessels entered the system.</p><p>Unbeknownst to these defending forces, the Necron have located a relic of great importance on Chyron III, the same planet where the defenders will be making their stand against the Tyranid tendril.</p><p>The Necron see the Tyranid as the perfect distraction for them to slip in and grab their relic, without committing a full siege force to pry it from the Imperial forces that have been defending the planet.</p><p>With space forces from the defenders keeping the Tyranid at bay, the ground forces must hold their ground in Hive City Terminus Prime on Chyron III to prevent the tendril from establishing resupply pillars. If they don&rsquo;t, there will be no stopping the tendril from taking the rest of the system.</p>"
+    },
+    {
+      "order": 2,
+      "title": "Galactic Location",
+      "revealed": true,
+      "reveal_after_phase": null,
+      "html": "<p><a href=\"https://jambonium.co.uk/40kmap/\" target=\"_blank\" rel=\"noopener\">https://jambonium.co.uk/40kmap/</a></p><p><img src=\"{{STORAGE}}/story/chyron-iii/galactic-map-1.png\" alt=\"Galactic map of the Chyron system region\" /></p><p><img src=\"{{STORAGE}}/story/chyron-iii/galactic-map-2.png\" alt=\"Galactic map, wider view\" /></p><p><img src=\"{{STORAGE}}/story/chyron-iii/chalnath-expanse.webp\" alt=\"The Chalnath Expanse\" /></p>"
+    },
+    {
+      "order": 3,
+      "title": "Hive City Terminus Prime",
+      "revealed": true,
+      "reveal_after_phase": null,
+      "html": "<p><img src=\"{{STORAGE}}/story/chyron-iii/hive-city-terminus-prime.webp\" alt=\"Hive City Terminus Prime\" /></p><p><img src=\"{{STORAGE}}/story/chyron-iii/terminus-prime-map.png\" alt=\"Map of Terminus Prime\" /></p>"
+    },
+    {
+      "order": 4,
+      "title": "Missions",
+      "revealed": true,
+      "reveal_after_phase": null,
+      "html": "<p><a href=\"https://wahapedia.ru/wh40k10ed/the-rules/tyrannic-war/#Tyrannic-War-Campaign\" target=\"_blank\" rel=\"noopener\">Tyrannic War Campaign missions (Wahapedia)</a></p>"
+    },
+    {
+      "order": 5,
+      "title": "Phase 1: Planet Fall",
+      "revealed": true,
+      "reveal_after_phase": null,
+      "html": "<p><img src=\"{{STORAGE}}/story/chyron-iii/phase1-planet-fall.webp\" alt=\"Phase 1: Planet Fall\" /></p><p>Hive City Terminus Prime represents the largest biomass concentration on the planet, and provides supplemental power to all of the other smaller hive cities to power their shields. This has made Hive City Terminus Prime the main target for the tendrils vanguard forces.</p><p>The shields are also blocking the Necron from phasing in their mining Canopteks above the relic, where there is an opening in the relic&rsquo;s containment vault. Trying to tunnel from the outside would cause them to be targeted by the Tyranids and they are not looking to waste resources fighting a 2 front battle.</p><p>As spores fall around Hive City Terminus Prime, its defenders mount up for the initial invasion strike.</p><h3>Bonuses for winning alliance:</h3><ul><li>gets 3cp artillery strike (grenade strat, no LOS or proximity needed)</li></ul><h3>Result story:</h3><h4>The Defenders (lose)</h4><p>The Defenders mount a formidable defense, but the hive mind zeroed in on critical infrastructure with its vanguard forces. Shutting down wall defenses on the South East wall, that has now been called the spoil due to the amount of Tyranid acid blood that has pooled up along the slops. A focused assault couldn&rsquo;t be pushed back due to defenses being taken to half strength by Tyranid vanguard forces. The Tyranid are now within the outer walls and containment is the only thing the Defenders can do.</p><p>The Defense forces also got reports that skeleton robots have been striking on key areas and were not able to be pushed back. High command believes it is Necrons, but they are not sure why the Necrons have shown up at the same time as the Tyranid tendril. Regardless, the Defenders are not happy with how unlucky they find themselves fighting Tyranid and Necron forces. The imperials pray for the Emperors protection, and the Tau seek council from the elemental council they have formed to lead their side of the defense efforts</p><h4>The Defenders (win)</h4><p>Waves of Tyranid forces probed the outer wall for weaknesses, and vanguard forces tried to sneak in to disrupt major infrastructure, but were denied major wins. The Defenders have now bolstered defenses and employed more auspex and scanners to be on the look out for cloaked or tunneled enemies. Though a major Tyranid push was countered on the South East wall, that section of wall was completely collapsed and that area outside of the wall has now been called the spoil due to the amount of Tyranid acid blood that has pooled up along the slops. The defenders now prepare for the swarm to attempt to push through the hole in their defenses</p><p>The Defense forces also got reports that metal skeletons have been striking on key areas and were pushed back, with auspex scans from clean up forces confirming necrodermis fragments. High command does not know why the Necrons have shown up at the same time as the Tyranid tendril. Regardless, the Defenders are not happy with how unlucky they find themselves fighting Tyranid and Necron forces. The imperials pray for the Emperors protection, and the Tau seek council from the elemental council they have formed to lead their side of the defense efforts</p>"
+    },
+    {
+      "order": 6,
+      "title": "Phase 2: The Swarm",
+      "revealed": false,
+      "reveal_after_phase": 1,
+      "html": "<p>The shield generators are now within reach of the invaders as they pour into the hive. The defenders make the swam pay for every inch they take, but the Tyranids are use to sacrificing the horde. To them, biomass is meant to be used. Both the invaders and the defenders are throwing more forces into every push.</p><p>The Tyranid forces are growing as they consume the biomass outside of the hives. The swarm lord knowing they failed to do as much damage in phase1 as the hivemind demanded, prepares for a counter attack to break the defenders.</p><p><img src=\"{{STORAGE}}/story/chyron-iii/phase2-tyranid-cover.webp\" alt=\"The Swarm\" /></p><p>The Necron have started phasing in more forces to assist the relic excavation push. Seeing the damage and focus of the Tyranids, the Necrons are starting to see an opening for taking the relic that has been power this hive for centuries</p><p><img src=\"{{STORAGE}}/story/chyron-iii/phase2-necron-scarab.webp\" alt=\"Necron digger scarabs\" /></p><p>Defenders having held the line, are mounting a systematic retreat to buy their bio-seers and earth cast engineers time to create create a virus bomb with the DNA samples the custodes recovered, to take back the planet from the Tyranids.</p><p>Defenders fail and their defenses are over run, they are pushed back to the central hive and are surrounded</p><h3>Bonuses for winning alliance:</h3><ul><li>Defenders: The defense lines held strong and the shields are still up in key sectors allowing units to be strategically moved to protect key areas. After deployment, defenders can move 1 unit into strategic reserves regardless of reserve limits or redeploy</li><li>Invaders: The defense lines have collapsed and the shields have collapsed. Tyranid spore mines rain from the sky unhindered, and Necron digger scarabs can now be phased in freely. For 1 CP a &ldquo;mine&rdquo; can be placed by invaders following Tyranid spore mine rules.</li></ul><h3>Result story:</h3><p>Defenders win: The defense lines held strong, buying the bio-seers and earth caste the time they needed to create the virus bomb. They now move to get the virus bomb and all of the necessary resources together, and to hold off the invaders to send the bomb high into the atmosphere to disperse its payload.</p><p>Invaders win: The defense lines have collapsed before the virus bomb could be created, and the shield generators have been destroyed. There are no more forces left to even consider finishing the bomb and gathering the resources to launch the bomb into the atmosphere. The defenders retreat into the inner walls of the hive, with final defenses being established with the main generators at the center. The defenders now hope they can hold out for help to arrive, losing this planet would be devastating for this sector.</p>"
+    },
+    {
+      "order": 7,
+      "title": "Phase 3: Last Stand",
+      "revealed": false,
+      "reveal_after_phase": 2,
+      "html": "<p><img src=\"{{STORAGE}}/story/chyron-iii/phase3-last-stand-1.webp\" alt=\"Last Stand\" /></p><p><img src=\"{{STORAGE}}/story/chyron-iii/phase3-last-stand-2.webp\" alt=\"The final defenses\" /></p><p><img src=\"{{STORAGE}}/story/chyron-iii/phase3-necron-art.jpg\" alt=\"Necron forces\" /></p><h3>Bonuses for winning alliance:</h3><ul><li>Defenders:</li><li>Invaders:</li></ul><h3>Result story:</h3><p>Defenders win:</p><p>Invaders win:</p>"
+    }
+  ]
+}
