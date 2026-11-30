@@ -631,8 +631,24 @@ def seed(dsn, data, dry_run=False):
     print(f"\n  total: {total} rows" + (" (dry run)" if dry_run else " seeded"))
 
 
+def load_env_file(path):
+    """Read KEY=VALUE lines from a file; returns dict. Values may be quoted."""
+    env = {}
+    with open(path, encoding="utf-8-sig") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            env[k.strip()] = v.strip().strip('"').strip("'")
+    return env
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    ap.add_argument("--env-file", default=None,
+                    help="file with SUPABASE_URL, SUPABASE_ANON_KEY and DATABASE_URL "
+                         "lines; CLI flags and real environment variables win")
     ap.add_argument("--dsn", default=os.environ.get("DATABASE_URL"),
                     help="Postgres connection string (or set DATABASE_URL)")
     ap.add_argument("--exports", default=os.path.join(os.path.dirname(__file__), "..", "exports"),
@@ -647,6 +663,11 @@ def main():
                          "(or set SUPABASE_URL)")
     ap.add_argument("--dry-run", action="store_true", help="validate only, no DB writes")
     args = ap.parse_args()
+
+    if args.env_file:
+        env = load_env_file(args.env_file)
+        args.dsn = args.dsn or env.get("DATABASE_URL")
+        args.supabase_url = args.supabase_url or env.get("SUPABASE_URL", "")
 
     data, skipped, orphans = build_rows(args.exports, args.leader)
     if skipped:

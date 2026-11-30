@@ -1,0 +1,159 @@
+// Unit create/edit with crusade rules enforced: XP cap, honor and
+// scar limits, out-of-action tracking.
+import { db } from "../db.js";
+import { el, openModal, closeModal, toast } from "../ui.js";
+import { LIMITS } from "../config.js";
+
+const ROLES = ["HQ", "Troops", "Elites", "Fast Attack", "Heavy Support",
+  "Dedicated Transport", "Lord of War", "Flyer", "Fortification"];
+
+export async function openUnitModal({ unit = null, force = null } = {}) {
+  const [honors, scars, reqs, myHonors, myScars, myReqs] = await Promise.all([
+    db.select("battle_honors", { order: "name" }),
+    db.select("battle_scars", { order: "name" }),
+    db.select("requisitions", { order: "name" }),
+    unit ? db.select("unit_battle_honors", { eq: { unit_id: unit.id } }) : Promise.resolve([]),
+    unit ? db.select("unit_battle_scars", { eq: { unit_id: unit.id } }) : Promise.resolve([]),
+    unit ? db.select("unit_requisitions", { eq: { unit_id: unit.id } }) : Promise.resolve([]),
+  ]);
+
+  const name = el("input", { class: "input", value: unit?.name ?? "", placeholder: "Unit name" });
+  const role = el("select", { class: "select" },
+    ...ROLES.map((r) => el("option", { value: r, selected: r === (unit?.battlefield_role ?? "Troops") }, r)));
+  const pts = el("input", { class: "input", type: "number", value: unit?.points ?? "" });
+  const xp = el("input", { class: "input", type: "number", value: unit?.xp ?? 0 });
+  const tally = el("input", { class: "input", type: "number", value: unit?.tyrannic_war_vet_tally ?? 0 });
+  const comp = el("textarea", { class: "input", rows: 2 });
+  comp.value = unit?.unit_composition ?? "";
+  const enhance = el("input", { class: "input", value: unit?.enhancements ?? "" });
+  const notes = el("textarea", { class: "input", rows: 2 });
+  notes.value = unit?.notes ?? "";
+  const played = el("input", { class: "input", type: "number", value: unit?.battles_played ?? 0 });
+  const survived = el("input", { class: "input", type: "number", value: unit?.battles_survived ?? 0 });
+  const destroyed = el("input", { type: "checkbox", checked: !!unit?.is_destroyed });
+  const active = el("input", { type: "checkbox", checked: unit?.is_active !== false });
+
+  const xpWarn = el("p", { class: "rule-warn", hidden: true });
+  const syncXp = () => {
+    const v = +xp.value || 0;
+    if (v > LIMITS.MAX_XP) {
+      xpWarn.textContent = `Core rules cap XP at ${LIMITS.MAX_XP}. Values above this are ignored when awarding XP.`;
+      xpWarn.hidden = false;
+    } else xpWarn.hidden = true;
+  };
+  xp.addEventListener("input", syncXp); syncXp();
+
+  const err = el("p", { class: "form-error", hidden: true });
+
+  // catalogs with add/remove
+  const chipList = (catalog, links, key, table, limit, warnText) => {
+    const wrap = el("div", { class: "chip-list" });
+    const count = () => links.filter((l) => !l._removed).length;
+    const warn = el("p", { class: "rule-warn", hidden: count() > limit }, warnText);
+    const redraw = () => {
+      wrap.innerHTML = "";
+      for (const l of links) {
+        if (l._removed) continue;
+        const item = catalog.find((c) => c.id === l[key]);
+        wrap.append(el("span", { class: "chip" },
+          item?.name ?? "?",
+          el("button", {
+            class: "chip-x", type: "button", "aria-label": "Remove",
+            onclick: () => { l._removed = true; redraw(); },
+          }, "×")));
+      }
+      if (!count()) wrap.append(el("span", { class: "muted" }, "None yet"));
+      warn.hidden = count() <= limit;
+    };
+    const addSel = el("select", { class: "select select-sm" },
+      el("option", { value: "" }, `Add ${key === "honor_id" ? "battle honor" : key === "scar_id" ? "battle scar" : "requisition"}…`),
+      ...catalog.map((c) => el("option", { value: c.id }, c.name)));
+    const addBtn = el("button", {
+      class: "btn btn-sm", type: "button",
+      onclick: () => {
+        if (!addSel.value) return;
+        if (links.some((l) => !l._removed && l[key] === addSel.value)) return;
+        links.push({ [key]: addSel.value, _new: true });
+        addSel.value = "";
+        redraw();
+      },
+    }, "Add");
+    redraw();
+    return { node: el("div", {}, wrap, el("div", { class: "chip-add" }, addSel, addBtn), warn), links, key, table };
+  };
+  const honorCtl = chipList(honors, [...myHonors], "honor_id", "unit_battle_honors", LIMITS.MAX_HONORS,
+    `Core rules allow up to ${LIMITS.MAX_HONORS} battle honors per unit.`);
+  const scarCtl = chipList(scars, [...myScars], "scar_id", "unit_battle_scars", LIMITS.MAX_SCARS,
+    `Core rules allow up to ${LIMITS.MAX_SCARS} battle scars per unit.`);
+  const reqCtl = chipList(reqs, [...myReqs], "requisition_id", "unit_requisitions", 99, "");
+
+  const body = el("div", {},
+    field("Name", name), field("Battlefield role", role), field("Points", pts),
+    field(`XP (cap ${LIMITS.MAX_XP})`, xp), xpWarn, field("Veteran tally", tally),
+    field("Unit composition", comp), field("Enhancements", enhance), field("Notes", notes),
+    el("h3", { class: "form-section" }, "Record"),
+    el("div", { class: "grid-2" }, field("Battles played", played), field("Battles survived", survived)),
+    el("div", { class: "check-row" },
+      el("label", { class: "check" }, destroyed, "Destroyed"),
+      el("label", { class: "check" }, active, "Active (on the roster)")),
+    el("h3", { class: "form-section" }, "Battle honors"), honorCtl.node,
+    el("h3", { class: "form-section" }, "Battle scars"), scarCtl.node,
+    el("h3", { class: "form-section" }, "Requisitions spent"), reqCtl.node,
+    err,
+    el("div", { class: "btn-row" },
+      unit ? el("button", {
+        class: "btn btn-danger", onclick: async () => {
+          try { await db.remove("units", { id: unit.id }); closeModal(); toast("Unit deleted", "ok"); rerender(); }
+          catch (e) { err.textContent = e.message; err.hidden = false; }
+        },
+      }, "Delete") : null,
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", { class: "btn btn-primary", onclick: save }, unit ? "Save unit" : "Add unit")));
+
+  openModal(unit ? unit.name : "New unit", body, { wide: true });
+
+  async function save() {
+    err.hidden = true;
+    if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
+    const row = {
+      name: name.value.trim(), battlefield_role: role.value,
+      points: +pts.value || 0, xp: +xp.value || 0, tyrannic_war_vet_tally: +tally.value || 0,
+      unit_composition: comp.value.trim() || null, enhancements: enhance.value.trim() || null,
+      notes: notes.value.trim() || null,
+      battles_played: +played.value || 0, battles_survived: +survived.value || 0,
+      is_destroyed: destroyed.checked, is_active: active.checked,
+    };
+    if ((+played.value || 0) < (+survived.value || 0)) {
+      err.textContent = "Battles survived can't exceed battles played.";
+      err.hidden = false; return;
+    }
+    try {
+      let uid = unit?.id;
+      if (unit) await db.update("units", row, { id: unit.id });
+      else {
+        const created = await db.insert("units", {
+          ...row, force_id: force.id, player_id: force.player_id, faction_id: force.faction_id,
+          is_titanic: false, is_character: false, can_gain_xp: true,
+        });
+        uid = created[0].id;
+      }
+      for (const ctl of [honorCtl, scarCtl, reqCtl]) {
+        for (const l of ctl.links) {
+          if (l._removed && !l._new) await db.remove(ctl.table, { unit_id: uid, [ctl.key]: l[ctl.key] });
+          else if (!l._removed && l._new) await db.insert(ctl.table, { unit_id: uid, [ctl.key]: l[ctl.key] });
+        }
+      }
+      closeModal();
+      toast(unit ? "Unit saved" : "Unit added", "ok");
+      rerender();
+    } catch (e) { err.textContent = e.message; err.hidden = false; }
+  }
+}
+
+function rerender() {
+  window.dispatchEvent(new HashChangeEvent("hashchange"));
+}
+
+function field(label, node) {
+  return el("label", { class: "field" }, el("span", { class: "field-label" }, label), node);
+}

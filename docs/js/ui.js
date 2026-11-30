@@ -1,0 +1,77 @@
+// Small DOM helpers, modal and toast.
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+export function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  const boolProps = ["checked", "selected", "disabled", "readonly", "multiple", "required"];
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null) continue;
+    if (k === "class") node.className = v;
+    else if (k === "html") node.innerHTML = v; // only ever fed our own markup
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "value") node.value = v;
+    else if (boolProps.includes(k)) { if (v) node[k] = true; }
+    else node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) {
+    if (c == null) continue;
+    node.append(c.nodeType ? c : document.createTextNode(c));
+  }
+  return node;
+}
+
+export function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+export function toast(message, kind = "info") {
+  const root = $("#toast-root");
+  const t = el("div", { class: `toast toast-${kind}` }, message);
+  root.append(t);
+  setTimeout(() => t.classList.add("show"), 10);
+  setTimeout(() => { t.classList.remove("show"); setTimeout(() => t.remove(), 300); }, 3800);
+}
+
+export function openModal(title, contentNode, { wide = false } = {}) {
+  const root = $("#modal-root");
+  root.innerHTML = "";
+  const box = el("div", { class: `modal-box${wide ? " modal-wide" : ""}` },
+    el("div", { class: "modal-head" },
+      el("h2", {}, title),
+      el("button", { class: "icon-btn", "aria-label": "Close", onclick: closeModal }, "✕")),
+    el("div", { class: "modal-body" }, contentNode));
+  const backdrop = el("div", { class: "modal-backdrop", onclick: (e) => { if (e.target === backdrop) closeModal(); } }, box);
+  root.append(backdrop);
+  document.body.classList.add("modal-open");
+  escListener = (e) => { if (e.key === "Escape") closeModal(); };
+  document.addEventListener("keydown", escListener);
+  const focusable = box.querySelector("input, select, textarea, button");
+  focusable?.focus();
+  return box;
+}
+
+let escListener = null;
+
+export function closeModal() {
+  $("#modal-root").innerHTML = "";
+  document.body.classList.remove("modal-open");
+  if (escListener) {
+    document.removeEventListener("keydown", escListener);
+    escListener = null;
+  }
+}
+
+export function confirmModal(message, onYes) {
+  openModal("Confirm", el("div", {},
+    el("p", {}, message),
+    el("div", { class: "btn-row" },
+      el("button", { class: "btn", onclick: closeModal }, "Cancel"),
+      el("button", { class: "btn btn-danger", onclick: () => { closeModal(); onYes(); } }, "Delete"))));
+}
+
+export function fmtDate(d) {
+  if (!d) return "—";
+  return new Date(d + (d.length === 10 ? "T12:00:00" : "")).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}

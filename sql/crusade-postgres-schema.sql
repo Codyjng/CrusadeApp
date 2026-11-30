@@ -961,27 +961,45 @@ create policy "owner or leader writes campaign badges" on campaign_badges for al
 
 -- ---------- story images (Supabase Storage) ----------
 --
--- Create a public bucket named `story`. The campaign leader uploads
--- images under `<campaign-slug>/<file>` (e.g. `chyron-iii/galactic-map-1.png`)
--- and the rich text references them as
--- {{STORAGE}}/story/<campaign-slug>/<file>, which the app replaces with
--- the project URL at render time.
---
--- Storage policies (SQL editor):
---   create policy "public read story images" on storage.objects
---     for select using (bucket_id = 'story');
---   create policy "leaders write story images" on storage.objects
---     for all to authenticated using (
---       bucket_id = 'story'
---       and (is_organizer()
---            or exists (select 1 from campaigns c
---                       join players pl on pl.id = c.leader_player_id
---                       where pl.supabase_user_id = (select auth.uid()))))
---     with check (
---       bucket_id = 'story'
---       and (is_organizer()
---            or exists (select 1 from campaigns c
---                       join players pl on pl.id = c.leader_player_id
---                       where pl.supabase_user_id = (select auth.uid()))));
+-- Public bucket named `story`. The campaign leader uploads images under
+-- `<campaign-slug>/<file>` (e.g. `chyron-iii/galactic-map-1.png`) and the
+-- rich text references them as {{STORAGE}}/story/<campaign-slug>/<file>,
+-- which the app replaces with the project URL at render time.
+-- Run once in the Supabase SQL editor, after the tables above exist.
+-- Guarded: on a plain Postgres without the storage schema it is skipped.
+
+do $storage$
+begin
+  if exists (select 1 from information_schema.schemata where schema_name = 'storage') then
+
+    insert into storage.buckets (id, name, public)
+    values ('story', 'story', true)
+    on conflict (id) do update set public = true;
+
+    execute $p$ drop policy if exists "public read story images" on storage.objects $p$;
+    execute $p$ create policy "public read story images" on storage.objects
+      for select using (bucket_id = 'story') $p$;
+
+    execute $p$ drop policy if exists "leaders write story images" on storage.objects $p$;
+    execute $p$ create policy "leaders write story images" on storage.objects
+      for all to authenticated
+      using (
+        bucket_id = 'story'
+        and (public.is_organizer()
+             or exists (select 1 from campaigns c
+                        join players pl on pl.id = c.leader_player_id
+                        where pl.supabase_user_id = (select auth.uid()))))
+      with check (
+        bucket_id = 'story'
+        and (public.is_organizer()
+             or exists (select 1 from campaigns c
+                        join players pl on pl.id = c.leader_player_id
+                        where pl.supabase_user_id = (select auth.uid()))))
+    $p$;
+  else
+    raise notice 'storage schema not present - skipped story bucket setup (run this on Supabase)';
+  end if;
+end
+$storage$;
 -- (Tighten the write policy per-folder in the dashboard if you want
 -- only each crusade's leader uploading to its own folder.)

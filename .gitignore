@@ -1,0 +1,6 @@
+# secrets - never commit
+scripts/supabase.env
+*.env
+
+# python
+__pycache__/

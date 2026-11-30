@@ -1,0 +1,201 @@
+// Homepage: battle queue, new-battle card, and my Order of Battle.
+import { db } from "../db.js";
+import { el, $, esc, toast, fmtDate } from "../ui.js";
+import { state, selectCampaign } from "../app.js";
+import { openBattleModal } from "./battle-modal.js";
+import { openUnitModal } from "./unit-modal.js";
+import { openCopyUnits } from "./copy-units.js";
+
+export async function render(content) {
+  if (!state.campaignId) {
+    content.append(el("div", { class: "empty" },
+      el("h3", {}, "No crusade selected"),
+      el("p", {}, state.isOrganizer
+        ? "Create a crusade under Manage to get started."
+        : "Ask your crusade leader to add you to a crusade.")));
+    return;
+  }
+  const myForces = await db.select("forces", {
+    eq: { campaign_id: state.campaignId, player_id: state.me.id }, order: "name",
+  });
+  const myForceIds = myForces.map((f) => f.id);
+
+  // queue: battles where one of my forces participates but has no result yet
+  let queue = [];
+  if (myForceIds.length) {
+    const parts = await db.select("battle_participants", { in: { force_id: myForceIds } });
+    const openIds = [...new Set(parts.filter((p) => !p.result).map((p) => p.battle_id))];
+    if (openIds.length) {
+      const bs = await db.select("battles", { in: { id: openIds }, order: "date" });
+      const phases = await db.select("campaign_phases", { eq: { campaign_id: state.campaignId } });
+      const phaseById = Object.fromEntries(phases.map((p) => [p.id, p]));
+      queue = bs
+        .filter((b) => !phaseById[b.campaign_phase_id]?.winning_alliance_id)
+        .map((b) => ({ battle: b, phase: phaseById[b.campaign_phase_id] }));
+    }
+  }
+
+  content.append(el("section", { class: "queue" },
+    el("div", { class: "queue-head" },
+      el("h2", { class: "section-title" }, "Battle queue"),
+      el("button", {
+        class: "btn btn-primary",
+        onclick: () => openBattleModal({ mode: myForces.length ? "player" : "leader" }),
+      }, "+ New battle")),
+    queue.length === 0
+      ? el("p", { class: "muted" }, "No battles waiting for you.")
+      : el("div", { class: "queue-list" },
+          ...queue.map(({ battle, phase }) =>
+            el("button", {
+              class: "queue-item",
+              onclick: () => openBattleModal({ mode: "edit", battleId: battle.id }),
+            },
+              el("span", { class: "queue-name" }, battle.name || "Unnamed battle"),
+              el("span", { class: "queue-meta" },
+                `${battle.table_size ?? "—"}${phase ? ` · ${phase.name}` : ""}${battle.battle_date ? ` · ${fmtDate(battle.battle_date)}` : ""}`),
+              el("span", { class: "tag tag-queued" }, "To play")))),
+    el("div", { class: "queue-new" },
+      el("button", {
+        class: "new-battle-card",
+        onclick: () => openBattleModal({ mode: myForces.length ? "player" : "leader" }),
+      },
+        el("span", { class: "new-battle-plus" }, "+"),
+        el("span", {}, "New battle")))));
+
+  // ---- order of battle ----
+  if (myForces.length === 0) {
+    content.append(el("div", { class: "empty" },
+      el("h3", {}, "No Order of Battle yet"),
+      el("p", {}, "Create your force for this crusade to start recording units."),
+      el("button", { class: "btn btn-primary", onclick: () => openForceModal() }, "Create force")));
+    return;
+  }
+  const forceId = sessionStorage.getItem("crusade.force") &&
+    myForces.some((f) => f.id === sessionStorage.getItem("crusade.force"))
+    ? sessionStorage.getItem("crusade.force")
+    : myForces[0].id;
+
+  const units = await db.select("units", { eq: { force_id: forceId }, order: "name" });
+  const [honors, scars, honorLinks, scarLinks, factions] = await Promise.all([
+    db.select("battle_honors"),
+    db.select("battle_scars"),
+    db.select("unit_battle_honors", { in: { unit_id: units.map((u) => u.id) } }),
+    db.select("unit_battle_scars", { in: { unit_id: units.map((u) => u.id) } }),
+    db.select("factions"),
+  ]);
+  const force = myForces.find((f) => f.id === forceId);
+  const faction = factions.find((f) => f.id === force.faction_id);
+  const honorById = Object.fromEntries(honors.map((h) => [h.id, h]));
+  const scarById = Object.fromEntries(scars.map((s) => [s.id, s]));
+  sessionStorage.setItem("crusade.force", forceId);
+
+  const forceBar = el("div", { class: "force-bar" },
+    el("div", {},
+      el("h1", { class: "page-title" }, force.name),
+      el("p", { class: "muted" },
+        `${faction?.name ?? ""} · Supply ${force.supply_limit ?? 0} pts · ${force.requisition_points ?? 0} RP · ${force.total_battles ?? 0} battles (${force.battles_won ?? 0} won)`)),
+    el("div", { class: "btn-row" },
+      myForces.length > 1
+        ? el("select", {
+            class: "select",
+            "aria-label": "Select force",
+            onchange: (e) => render(content),
+          }, ...myForces.map((f) => el("option", { value: f.id, selected: f.id === forceId }, f.name)))
+        : null,
+      el("button", { class: "btn", onclick: () => openCopyUnits(force) }, "Copy units from another crusade"),
+      el("button", { class: "btn", onclick: () => openForceModal(force) }, "Edit force"),
+      el("button", { class: "btn btn-primary", onclick: () => openUnitModal({ force }) }, "+ New unit")));
+  content.append(forceBar);
+
+  if (force.description)
+    content.append(el("p", { class: "force-desc" }, force.description));
+
+  const groups = {};
+  for (const u of units) (groups[u.battlefield_role ?? "Other"] ??= []).push(u);
+  const roleOrder = ["Character", "Battleline", "Troops", "Elite", "Fast Attack", "Heavy Support", "Other"];
+  const grid = el("div", { class: "unit-grid" });
+  for (const role of roleOrder.concat(Object.keys(groups).filter((g) => !roleOrder.includes(g)))) {
+    if (!groups[role]) continue;
+    grid.append(el("h3", { class: "unit-role" }, role));
+    grid.append(el("div", { class: "unit-cards" },
+      ...groups[role].map((u) => unitCard(u, honorLinks, scarLinks, honorById, scarById))));
+  }
+  content.append(units.length ? grid : el("p", { class: "muted" }, "No units yet. Add your first unit to build the Order of Battle."));
+}
+
+// Core-rules XP ranks, derived from XP.
+function rankFor(xp) {
+  if (xp >= 40) return "legendary";
+  if (xp >= 30) return "heroic";
+  if (xp >= 16) return "veteran";
+  if (xp >= 6) return "blooded";
+  return "battle-ready";
+}
+function rankName(xp) {
+  if (xp >= 40) return "Legendary";
+  if (xp >= 30) return "Heroic";
+  if (xp >= 16) return "Veteran";
+  if (xp >= 6) return "Blooded";
+  return "Battle Ready";
+}
+
+function unitCard(u, honorLinks, scarLinks, honorById, scarById) {
+  const hCount = honorLinks.filter((l) => l.unit_id === u.id).length;
+  const sCount = scarLinks.filter((l) => l.unit_id === u.id).length;
+  const ooa = (u.battles_played ?? 0) - (u.battles_survived ?? 0);
+  return el("button", {
+    class: "unit-card",
+    onclick: () => openUnitModal({ unit: u }),
+  },
+    el("div", { class: "unit-card-top" },
+      el("span", { class: "unit-name" }, u.name),
+      el("span", { class: "unit-pts" }, `${u.points ?? 0} pts`)),
+    el("div", { class: "unit-xp" },
+      el("span", { class: `rank rank-${rankFor(u.xp ?? 0)}` }, rankName(u.xp ?? 0)),
+      el("span", { class: "xp-num" }, `${u.xp ?? 0} XP · tally ${u.tyrannic_war_vet_tally ?? 0}`)),
+    el("div", { class: "unit-badges" },
+      hCount ? el("span", { class: "tag tag-honor" }, `${hCount} honor${hCount > 1 ? "s" : ""}`) : null,
+      sCount ? el("span", { class: "tag tag-scar" }, `${sCount} scar${sCount > 1 ? "s" : ""}`) : null,
+      ooa > 0 ? el("span", { class: "tag tag-ooa" }, `${ooa}× out of action`) : null,
+      u.is_destroyed ? el("span", { class: "tag tag-dead" }, "Destroyed") : null,
+      u.is_active === false ? el("span", { class: "tag tag-muted" }, "Reserve") : null));
+}
+
+export async function openForceModal(force = null) {
+  const { openModal, closeModal } = await import("../ui.js");
+  const factions = await db.select("factions", { order: "name" });
+  const name = el("input", { class: "input", value: force?.name ?? "", placeholder: "Force name" });
+  const faction = el("select", { class: "select" },
+    ...factions.map((f) => el("option", { value: f.id, selected: f.id === force?.faction_id }, f.name)));
+  const supply = el("input", { class: "input", type: "number", value: force?.supply_limit ?? 1000 });
+  const rp = el("input", { class: "input", type: "number", value: force?.requisition_points ?? 0 });
+  const desc = el("textarea", { class: "input", rows: 3, placeholder: "Description" });
+  desc.value = force?.description ?? "";
+  const err = el("p", { class: "form-error", hidden: true });
+  openModal(force ? "Edit force" : "New force", el("div", {},
+    field("Name", name), field("Faction", faction), field("Supply limit", supply), field("Requisition points", rp),
+    field("Description", desc), err,
+    el("div", { class: "btn-row" },
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", {
+        class: "btn btn-primary",
+        onclick: async () => {
+          if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
+          const row = {
+            name: name.value.trim(), faction_id: faction.value,
+            supply_limit: +supply.value || 0, requisition_points: +rp.value || 0,
+            description: desc.value.trim() || null,
+          };
+          try {
+            if (force) await db.update("forces", row, { id: force.id });
+            else await db.insert("forces", { ...row, campaign_id: state.campaignId, player_id: state.me.id });
+            closeModal();
+            render(document.querySelector(".view"));
+          } catch (e) { err.textContent = e.message; err.hidden = false; }
+        },
+      }, force ? "Save" : "Create"))));
+}
+
+function field(label, node) {
+  return el("label", { class: "field" }, el("span", { class: "field-label" }, label), node);
+}
