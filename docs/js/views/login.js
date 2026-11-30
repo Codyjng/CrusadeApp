@@ -8,11 +8,18 @@ export async function render(main) {
   const email = el("input", { class: "input", type: "email", placeholder: "you@example.com", autocomplete: "email" });
   const password = el("input", { class: "input", type: "password", placeholder: "Password", autocomplete: "current-password" });
   const err = el("p", { class: "form-error", hidden: true });
+  const note = el("p", { class: "demo-note", hidden: true });
   const submit = async (mode) => {
     err.hidden = true;
+    note.hidden = true;
     try {
-      if (mode === "signup") await db.signUp(email.value.trim(), password.value);
-      else await db.signIn(email.value.trim(), password.value);
+      if (mode === "signup") {
+        await db.signUp(email.value.trim(), password.value);
+        note.textContent = "Account created. Check your email inbox (and spam folder) for the confirmation link from Supabase, then come back here and sign in.";
+        note.hidden = false;
+        return;
+      }
+      await db.signIn(email.value.trim(), password.value);
     } catch (e) {
       err.textContent = e.message ?? "Sign in failed";
       err.hidden = false;
@@ -27,7 +34,7 @@ export async function render(main) {
           class: "login-form",
           onsubmit: (e) => { e.preventDefault(); submit("signin"); },
         },
-          email, password, err,
+          email, password, err, note,
           el("button", { class: "btn btn-primary btn-block", type: "submit" }, "Sign in"),
           el("button", {
             class: "btn btn-ghost btn-block",
