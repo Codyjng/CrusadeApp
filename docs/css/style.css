@@ -465,7 +465,9 @@ body.modal-open { overflow: hidden; }
 }
 .part-main { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .part-main .select { flex: 1; min-width: 150px; }
-.agenda-list { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.agenda-list { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px 16px; max-height: 170px; overflow-y: auto; padding: 2px; }
+.agenda-search { max-width: 320px; margin-top: 10px; }
+.agenda-empty { font-size: 12.5px; margin: 4px 0; }
 
 /* ------------------------------------------------------------- story */
 .story-list { display: flex; flex-direction: column; gap: 26px; max-width: 74ch; margin: 0 auto; }

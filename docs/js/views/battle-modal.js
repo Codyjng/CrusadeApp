@@ -51,22 +51,38 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
     const vp = el("input", { class: "input input-sm", type: "number", value: part?.score_points ?? "" });
     const agendaChecks = agendas.map((a) => {
       const on = part && existingAgendas.some((ea) => ea.participant_id === part.id && ea.agenda_id === a.id);
-      return { id: a.id, name: a.name, node: el("input", { type: "checkbox", checked: on }) };
+      return { id: a.id, name: a.name, faction_id: a.faction_id, checked: on, node: el("input", { type: "checkbox", checked: on }) };
     });
-    const agendaList = el("div", { class: "agenda-list", hidden: true },
-      ...agendaChecks.map((c) => el("label", { class: "check" }, c.node, c.name)));
-    const toggle = el("button", {
-      class: "btn btn-ghost btn-sm", type: "button",
-      onclick: () => { agendaList.hidden = !agendaList.hidden; },
-    }, "Agendas");
+    // searchable agenda picker under the participant row: only the selected
+    // force's faction agendas plus the general (faction-less) crusade agendas
+    const agendaSearch = el("input", {
+      class: "input input-sm agenda-search", type: "search",
+      placeholder: "Search agendas…",
+      oninput: () => drawAgendas(),
+    });
+    const agendaList = el("div", { class: "agenda-list" });
+    const drawAgendas = () => {
+      const force = forces.find((f) => f.id === forceSel.value);
+      const q = agendaSearch.value.trim().toLowerCase();
+      const shown = agendaChecks.filter((c) =>
+        (!c.faction_id || c.faction_id === force?.faction_id)
+        && (!q || c.name.toLowerCase().includes(q)));
+      agendaList.innerHTML = "";
+      agendaList.append(...shown.map((c) => el("label", { class: "check" }, c.node, c.name)));
+      if (!shown.length)
+        agendaList.append(el("p", { class: "muted agenda-empty" },
+          force ? "No matching agendas for this force." : "Select a force to see its agendas."));
+    };
+    forceSel.addEventListener("change", drawAgendas);
+    drawAgendas();
     const removeBtn = el("button", {
       class: "icon-btn", type: "button", "aria-label": "Remove participant",
       onclick: () => rowEl.remove(),
     }, "✕");
     const rowEl = el("div", { class: "part-row" },
-      el("div", { class: "part-main" }, forceSel, resultSel, vp, toggle,
+      el("div", { class: "part-main" }, forceSel, resultSel, vp,
         (!battleId || isLeaderMode) ? removeBtn : null),
-      agendaList);
+      agendaSearch, agendaList);
     rows.push({ forceSel, resultSel, vp, agendaChecks, existing: part });
     partRows.append(rowEl);
   };
