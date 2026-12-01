@@ -310,7 +310,7 @@ function openBlessingModal(blessing) {
             window.dispatchEvent(new HashChangeEvent("hashchange"));
           } catch (e) { err.textContent = e.message; err.hidden = false; }
         },
-      }, blessing ? "Save" : "Add")));
+      }, blessing ? "Save" : "Add"))));
 }
 
 async function loadFactions() {

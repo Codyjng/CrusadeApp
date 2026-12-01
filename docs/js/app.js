@@ -116,7 +116,7 @@ function openNewCrusadeModal() {
             render();
           } catch (e) { err.textContent = e.message; err.hidden = false; }
         },
-      }, "Create crusade")));
+      }, "Create crusade"))));
 }
 
 export function navigate(hash) {
