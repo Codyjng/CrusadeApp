@@ -5,6 +5,17 @@ import { el, openModal, closeModal, toast, fmtDate } from "../ui.js";
 import { state } from "../app.js";
 import { STORY_BUCKET, isDemo } from "../config.js";
 
+// leaders toggle this to reveal the editing controls; persists across re-renders
+let editMode = false;
+
+const eyeIcon = (open) => {
+  const span = el("span", { class: `eye-icon ${open ? "is-open" : "is-hidden"}`, "aria-hidden": "true" });
+  span.innerHTML = open
+    ? '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>'
+    : '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.5 10.5 0 0 1 12 19c-7 0-11-7-11-7a19.7 19.7 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.9 9.9 0 0 1 12 5c7 0 11 7 11 7a19.7 19.7 0 0 1-3.22 4.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+  return span;
+};
+
 export async function render(content) {
   if (!state.campaignId) {
     content.append(el("p", { class: "muted" }, "Select a crusade first."));
@@ -17,12 +28,20 @@ export async function render(content) {
   const visible = state.isLeader ? sections : sections.filter((s) => s.revealed);
   const phaseName = (n) => phases.find((p) => p.phase === n)?.name ?? `phase ${n}`;
 
-  content.append(el("div", { class: "page-head" },
+  const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+  content.append(el("div", { class: "page-head sticky-bar" },
     el("div", {},
       el("h1", { class: "page-title" }, state.campaign?.name ?? "Story"),
       el("p", { class: "muted" }, "The chronicle of the crusade, written by its leader.")),
     state.isLeader
-      ? el("button", { class: "btn btn-primary", onclick: () => openSectionModal(null, sections) }, "+ New section")
+      ? el("div", { class: "btn-row" },
+          el("button", {
+            class: `btn ${editMode ? "btn-primary" : ""}`,
+            onclick: () => { editMode = !editMode; rerender(); },
+          }, editMode ? "Done editing" : "Edit story"),
+          editMode
+            ? el("button", { class: "btn btn-primary", onclick: () => openSectionModal(null, sections) }, "+ New section")
+            : null)
       : null));
 
   if (!visible.length) {
@@ -38,13 +57,15 @@ export async function render(content) {
   for (const s of visible) {
     const art = el("article", { class: "story-section" },
       el("header", { class: "story-head" },
-        el("h2", { class: "story-title" }, s.title ?? `Section ${s.section_order}`),
+        el("h2", { class: "story-title" },
+          state.isLeader ? eyeIcon(s.revealed) : null,
+          s.title ?? `Section ${s.section_order}`),
         el("div", { class: "story-tools" },
           !s.revealed
             ? el("span", { class: "tag tag-muted" }, `Hidden until ${phaseName(s.reveal_after_phase)}`)
             : null,
           s.updated_at ? el("span", { class: "story-date" }, fmtDate(s.updated_at.slice(0, 10))) : null,
-          state.isLeader
+          state.isLeader && editMode
             ? el("button", {
                 class: "btn btn-sm btn-ghost", onclick: () => openSectionModal(s, sections),
               }, "Edit") : null)),

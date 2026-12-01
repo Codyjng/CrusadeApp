@@ -9,14 +9,16 @@ export async function render(content) {
     content.append(el("p", { class: "muted" }, "Select a crusade first."));
     return;
   }
-  const [phases, battles, forces, alliances, members, players] = await Promise.all([
+  const [phases, forces, alliances, members, players] = await Promise.all([
     db.select("campaign_phases", { eq: { campaign_id: state.campaignId }, order: "phase" }),
-    db.select("battles", { eq: { campaign_id: state.campaignId } }),
     db.select("forces", { eq: { campaign_id: state.campaignId }, order: "name" }),
     loadAlliances(),
     db.select("campaign_members", { eq: { campaign_id: state.campaignId } }),
     db.select("players"),
   ]);
+  const battles = phases.length
+    ? await db.select("battles", { in: { campaign_phase_id: phases.map((p) => p.id) } })
+    : [];
 
   const parts = battles.length
     ? await db.select("battle_participants", { in: { battle_id: battles.map((b) => b.id) } })

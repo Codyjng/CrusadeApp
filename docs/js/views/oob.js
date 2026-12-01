@@ -26,7 +26,7 @@ export async function render(content) {
     const parts = await db.select("battle_participants", { in: { force_id: myForceIds } });
     const openIds = [...new Set(parts.filter((p) => !p.result).map((p) => p.battle_id))];
     if (openIds.length) {
-      const bs = await db.select("battles", { in: { id: openIds }, order: "date" });
+      const bs = await db.select("battles", { in: { id: openIds }, order: "battle_date" });
       const phases = await db.select("campaign_phases", { eq: { campaign_id: state.campaignId } });
       const phaseById = Object.fromEntries(phases.map((p) => [p.id, p]));
       queue = bs
