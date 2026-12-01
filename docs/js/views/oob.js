@@ -10,6 +10,15 @@ import { openCopyUnits } from "./copy-units.js";
 let unitView = "cards";
 try { unitView = localStorage.getItem("crusade.unitView") ?? "cards"; } catch {}
 
+// the [▾] menu beside "+ New unit"; any click outside it closes it
+let openSplitMenu = null;
+document.addEventListener("click", (e) => {
+  if (openSplitMenu && !e.target.closest(".split-btn")) {
+    openSplitMenu.hidden = true;
+    openSplitMenu = null;
+  }
+});
+
 export async function render(content) {
   if (!state.campaignId) {
     content.append(el("div", { class: "empty" },
@@ -23,6 +32,8 @@ export async function render(content) {
     eq: { campaign_id: state.campaignId, player_id: state.me.id }, order: "name",
   });
   const myForceIds = myForces.map((f) => f.id);
+  // leaders can load another player's force via "Review forces"
+  const reviewing = state.reviewing?.campaignId === state.campaignId ? state.reviewing : null;
 
   // queue: battles where one of my forces participates but has no result yet
   let queue = [];
@@ -39,7 +50,7 @@ export async function render(content) {
     }
   }
 
-  content.append(el("section", { class: "queue" },
+  if (!reviewing) content.append(el("section", { class: "queue" },
     el("div", { class: "queue-head" },
       el("h2", { class: "section-title" }, "Battle queue"),
       el("button", {
@@ -67,17 +78,19 @@ export async function render(content) {
         el("span", {}, "New battle")))));
 
   // ---- order of battle ----
-  if (myForces.length === 0) {
+  if (myForces.length === 0 && !reviewing) {
     content.append(el("div", { class: "empty" },
       el("h3", {}, "No Order of Battle yet"),
       el("p", {}, "Create your force for this crusade to start recording units."),
       el("button", { class: "btn btn-primary", onclick: () => openForceModal() }, "Create force")));
     return;
   }
-  const forceId = sessionStorage.getItem("crusade.force") &&
-    myForces.some((f) => f.id === sessionStorage.getItem("crusade.force"))
-    ? sessionStorage.getItem("crusade.force")
-    : myForces[0].id;
+  const forceId = reviewing
+    ? reviewing.forceId
+    : sessionStorage.getItem("crusade.force") &&
+      myForces.some((f) => f.id === sessionStorage.getItem("crusade.force"))
+      ? sessionStorage.getItem("crusade.force")
+      : myForces[0].id;
 
   const units = await db.select("units", { eq: { force_id: forceId }, order: "name" });
   const [honors, scars, honorLinks, scarLinks, factions, myParts, rpLinks, requisitions, rpSpends, goalTrackers] = await Promise.all([
@@ -92,27 +105,40 @@ export async function render(content) {
     db.select("requisition_spends", { eq: { force_id: forceId }, order: "spent_on" }),
     db.select("faction_goal_trackers", { eq: { force_id: forceId } }),
   ]);
-  const force = myForces.find((f) => f.id === forceId);
+  const force = reviewing
+    ? (await db.select("forces", { eq: { id: forceId } }))[0]
+    : myForces.find((f) => f.id === forceId);
   const faction = factions.find((f) => f.id === force.faction_id);
   const honorById = Object.fromEntries(honors.map((h) => [h.id, h]));
   const scarById = Object.fromEntries(scars.map((s) => [s.id, s]));
-  sessionStorage.setItem("crusade.force", forceId);
+  if (!reviewing) sessionStorage.setItem("crusade.force", forceId);
+
+  if (reviewing) {
+    content.append(el("div", { class: "review-banner" },
+      el("span", { class: "review-banner-text" },
+        `Reviewing: ${force.name} — ${reviewing.playerName}`),
+      el("button", {
+        class: "btn btn-sm",
+        onclick: () => {
+          state.reviewing = null;
+          window.dispatchEvent(new HashChangeEvent("hashchange"));
+        },
+      }, "Back to my forces")));
+  }
 
   const forceBar = el("div", { class: "force-bar" },
     el("div", {},
       el("h1", { class: "page-title" }, force.name),
       el("p", { class: "muted" }, faction?.name ?? "")),
     el("div", { class: "btn-row" },
-      myForces.length > 1
+      !reviewing && myForces.length > 1
         ? el("select", {
             class: "select",
             "aria-label": "Select force",
             onchange: (e) => render(content),
           }, ...myForces.map((f) => el("option", { value: f.id, selected: f.id === forceId }, f.name)))
         : null,
-      el("button", { class: "btn", onclick: () => openCopyUnits(force) }, "Copy units from another crusade"),
-      el("button", { class: "btn", onclick: () => openForceModal(force) }, "Edit force"),
-      el("button", { class: "btn btn-primary", onclick: () => openUnitModal({ force }) }, "+ New unit")));
+      el("button", { class: "btn", onclick: () => openForceModal(force) }, "Edit force")));
   content.append(forceBar);
 
   if (force.description)
@@ -255,6 +281,25 @@ export async function render(content) {
       class: `view-btn${unitView === "list" ? " active" : ""}`,
       onclick: () => setView("list"),
     }, "List"));
+  // [+ New unit][▾]: the caret opens a menu with extra unit actions
+  const unitMenu = el("div", { class: "split-menu", hidden: true },
+    el("button", {
+      class: "split-menu-item", type: "button",
+      onclick: () => { unitMenu.hidden = true; openSplitMenu = null; openCopyUnits(force); },
+    }, "Copy units from another crusade"));
+  const newUnitSplit = el("div", { class: "split-btn" },
+    el("button", { class: "btn btn-primary", onclick: () => openUnitModal({ force }) }, "+ New unit"),
+    el("button", {
+      class: "btn btn-primary split-caret", type: "button",
+      "aria-label": "More unit actions", "aria-haspopup": "true",
+      onclick: (e) => {
+        e.stopPropagation();
+        if (openSplitMenu && openSplitMenu !== unitMenu) openSplitMenu.hidden = true;
+        unitMenu.hidden = !unitMenu.hidden;
+        openSplitMenu = unitMenu.hidden ? null : unitMenu;
+      },
+    }, "▾"));
+  const headActions = el("div", { class: "unit-head-actions" }, viewToggle, newUnitSplit);
   const grid = el("div", { class: "unit-grid" });
   let togglePlaced = false;
   for (const role of roleOrder.concat(Object.keys(groups).filter((g) => !roleOrder.includes(g)))) {
@@ -265,13 +310,19 @@ export async function render(content) {
     if (showToggle) togglePlaced = true;
     grid.append(el("div", { class: "unit-role-head" },
       el("h3", { class: "unit-role" }, role),
-      showToggle ? viewToggle : null));
+      showToggle ? headActions : null));
     grid.append(unitView === "list"
       ? unitList(groups[role], honorLinks, scarLinks, honorById, scarById)
       : el("div", { class: "unit-cards" },
           ...groups[role].map((u) => unitCard(u, honorLinks, scarLinks, honorById, scarById))));
   }
-  content.append(units.length ? grid : el("p", { class: "muted" }, "No units yet. Add your first unit to build the Order of Battle."));
+  if (units.length) {
+    content.append(grid);
+  } else {
+    content.append(el("div", { class: "unit-role-head" },
+      el("h3", { class: "unit-role" }, "Units"), headActions));
+    content.append(el("p", { class: "muted" }, "No units yet. Add your first unit to build the Order of Battle."));
+  }
 }
 
 // Core-rules XP ranks, derived from XP.

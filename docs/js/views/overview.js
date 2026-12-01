@@ -143,8 +143,14 @@ function openBlessingModal(blessing) {
 // ---------------------------------------------------------- requisitions
 async function requisitionsTab(pane) {
   const rows = await db.select("requisitions", { order: "name" });
+  const factions = await db.select("factions", { order: "name" });
+  const factionName = new Map(factions.map((f) => [f.id, f.name]));
+  const typeLabel = (r) =>
+    r.type === "Faction" && r.faction_id
+      ? factionName.get(r.faction_id) ?? "Faction"
+      : r.type ?? "General";
   const showInfo = (r) => openModal(r.name, el("div", { class: "agenda-info" },
-    el("p", { class: "agenda-info-type" }, `${r.type ?? "General"} · ${r.cost ?? 0} RP`),
+    el("p", { class: "agenda-info-type" }, `${typeLabel(r)} · ${r.cost ?? 0} RP`),
     r.description ? el("p", {}, r.description) : null));
 
   pane.append(el("section", { class: "manage-block" },
@@ -168,7 +174,7 @@ async function requisitionsTab(pane) {
                 class: "chip-info", type: "button", "aria-label": "Details",
                 onclick: () => showInfo(r),
               }, "i") : null),
-            el("td", {}, r.type ?? "General"),
+            el("td", {}, typeLabel(r)),
             el("td", {}, `${r.cost ?? 0} RP`),
             state.isOrganizer
               ? el("td", {}, el("button", {
@@ -184,6 +190,15 @@ function openRequisitionModal(req) {
     el("option", { value: "General", selected: (req?.type ?? "General") === "General" }, "General"),
     el("option", { value: "Tyrannic War", selected: req?.type === "Tyrannic War" }, "Tyrannic War"),
     el("option", { value: "Faction", selected: req?.type === "Faction" }, "Faction"));
+  const faction = el("select", { class: "select" },
+    el("option", { value: "" }, "No faction"));
+  db.select("factions", { order: "name" }).then((factions) => {
+    for (const f of factions)
+      faction.append(el("option", { value: f.id, selected: f.id === req?.faction_id }, f.name));
+  });
+  const factionWrap = el("label", { class: "field", hidden: (req?.type ?? "General") !== "Faction" },
+    el("span", { class: "field-label" }, "Faction"), faction);
+  type.addEventListener("change", () => { factionWrap.hidden = type.value !== "Faction"; });
   const cost = el("input", { class: "input", type: "number", min: "0", value: req?.cost ?? 1 });
   const desc = el("textarea", { class: "input", rows: 4 });
   desc.value = req?.description ?? "";
@@ -193,6 +208,7 @@ function openRequisitionModal(req) {
     el("div", { class: "grid-2" },
       el("label", { class: "field" }, el("span", { class: "field-label" }, "Type"), type),
       el("label", { class: "field" }, el("span", { class: "field-label" }, "Cost (RP)"), cost)),
+    factionWrap,
     el("label", { class: "field" }, el("span", { class: "field-label" }, "Effect"), desc),
     err,
     el("div", { class: "btn-row" },
@@ -214,6 +230,7 @@ function openRequisitionModal(req) {
             type: type.value,
             cost: +cost.value || 0,
             description: desc.value.trim() || null,
+            faction_id: type.value === "Faction" ? (faction.value || null) : null,
           };
           try {
             if (req) await db.update("requisitions", row, { id: req.id });
@@ -271,6 +288,34 @@ async function mechanicsTab(pane) {
             : "The crusade leader hasn't added any house rules yet.")));
 }
 
+const MONSTER_HUNTERS = [
+  ["Start", "Giantslayers", "Re-roll Hit rolls of 1 when making attacks against MONSTER or VEHICLE units."],
+  ["Branch A", "Painful Lessons", "Attacks made by MONSTER or VEHICLE models against this unit have their Armour Penetration worsened by 1."],
+  ["Branch A", "Hamstringing Attacks", "After this unit shoots and a MONSTER or VEHICLE unit loses wounds, that unit suffers -2\" Move and -2 to its Charge rolls until the start of your next Shooting phase."],
+  ["Branch B", "Indomitable Defiance", "While within Engagement Range of enemy MONSTER or VEHICLE models, this unit automatically passes Battle-shock and Leadership tests."],
+  ["Branch B", "Nimble Defence", "Models in this unit have Feel No Pain 5+ against attacks made by MONSTER or VEHICLE units."],
+  ["End", "Titans' Bane", "Weapons equipped by models in this unit have the ANTI-MONSTER 4+ and ANTI-VEHICLE 4+ abilities."],
+];
+const STRIDING_BEHEMOTHS = [
+  ["Start", "Thunderous Blows", "Each time a model in this unit destroys an enemy unit, subtract 2 from that unit's Out of Action test for this battle."],
+  ["Fork 1", "Unstoppable Advance", "Models can move horizontally through models and terrain features on any move, and take no Desperate Escape test when Falling Back through them."],
+  ["Fork 1", "Massive Stomp", "Before fighting, the unit can stomp: pick one enemy unit (not MONSTER or VEHICLE) within Engagement Range and roll a D6 - 2-5 deals D3 mortal wounds, a 6 deals 3."],
+  ["Step", "Monstrous Presence (Aura)", "Enemy units within Engagement Range suffer -1 Leadership, and cannot use the Insane Bravery stratagem when they take a Battle-shock test."],
+  ["Fork 2", "Predatory Senses", "Re-roll Hit rolls of 1 for this unit's ranged attacks."],
+  ["Fork 2", "Shocking Celerity", "This unit has the Fights First ability."],
+  ["Fork 3", "Indomitable Stature", "Ranged attacks with Strength greater than this unit's Toughness suffer -1 to their Wound rolls."],
+  ["Fork 3", "Prey Taker", "Add 1 to Advance and Charge rolls made for this unit."],
+  ["Fork 4", "Sweeping Blow", "This unit's melee attacks deal 1 mortal wound on a Critical Wound, in addition to normal damage."],
+  ["Fork 4", "Gargantuan Rage", "This unit's melee weapons have the SUSTAINED HITS 1 ability."],
+];
+function pathTable(rows) {
+  return el("div", { class: "table-wrap" }, el("table", { class: "table" },
+    el("thead", {}, el("tr", {},
+      el("th", {}, "Step"), el("th", {}, "Battle Honour"), el("th", {}, "Effect"))),
+    el("tbody", {}, ...rows.map(([step, name, effect]) => el("tr", {},
+      el("td", {}, step), el("td", { class: "td-lead" }, name), el("td", {}, effect))))));
+}
+
 // Tyrannic War: the veteran tally, in plain words. Units earn tally points
 // for hunting the great beasts; enough points unlock a veteran upgrade path.
 function tyrannicBlock() {
@@ -278,14 +323,21 @@ function tyrannicBlock() {
     el("h2", { class: "section-title" }, "Tyrannic War Veterans"),
     el("div", { class: "agenda-info" },
       el("p", {},
-        "In a Tyrannic War, every non-Tyranid unit keeps a Veteran Tally (shown on its unit card). Units earn tally points for fighting the Tyranid swarm's biggest creatures:"),
+        "The Tyrannic War Veteran requisition costs 1 RP and is bought for a single unit that is Blooded or higher. The unit gains a keyword, the starting Battle Honour of the path it chose, and a Veteran Tally:"),
       el("ul", { class: "agenda-list" },
-        el("li", {}, "+3 tally points when the unit destroys a Striding Behemoth unit"),
-        el("li", {}, "+6 tally points when the unit destroys a Striding Behemoth that is also Titanic")),
+        el("li", {}, "Monster Hunters - an INFANTRY or MOUNTED unit. It gains the MONSTER HUNTERS keyword and starts with the Giantslayers honour."),
+        el("li", {}, "Striding Behemoths - a MONSTER or VEHICLE unit. It gains the STRIDING BEHEMOTHS keyword and starts with the Thunderous Blows honour.")),
+      el("p", {}, "After each battle the unit adds to its tally:"),
+      el("ul", { class: "agenda-list" },
+        el("li", {}, "+1 for each enemy unit it destroyed in the battle"),
+        el("li", {}, "+3 instead of 1 if the destroyed unit was a Striding Behemoth"),
+        el("li", {}, "+6 instead of 3 if that unit was also Titanic")),
       el("p", {},
-        "At 10 or more tally points a unit can progress along one of its upgrade paths and gains a Tyrannic War Battle Honour, becoming a Tyrannic War Veteran. It gains the Tyrannic War Veteran keyword and the keyword of the path it chose, and unlocks that path's upgrades for the rest of the crusade."),
-      el("p", {},
-        "The tally is tracked per unit on the Order of Battle page, so record it after each battle against the swarm.")));
+        "When the tally reaches 10 or more, reset it to 0 and the unit gains the next Battle Honour connected to the ones it already has, following its path below. It keeps every honour it earns for the rest of the crusade, and the tally is tracked per unit on its Order of Battle card.")),
+    el("h3", { class: "path-title" }, "Monster Hunters upgrade path (INFANTRY / MOUNTED)"),
+    pathTable(MONSTER_HUNTERS),
+    el("h3", { class: "path-title" }, "Striding Behemoths upgrade path (MONSTER / VEHICLE)"),
+    pathTable(STRIDING_BEHEMOTHS));
 }
 
 function pariahBlock() {

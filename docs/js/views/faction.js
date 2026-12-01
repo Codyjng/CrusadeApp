@@ -33,12 +33,34 @@ export async function render(content, forceId) {
     }, "Back to Order of Battle")));
 
   if (!tracker) {
-    content.append(el("p", { class: "muted" },
-      "No faction tracker exists for this force yet. It is created with the faction's tracking data."));
+    if (!canEdit) {
+      content.append(el("p", { class: "muted" },
+        "No faction tracker exists for this force yet."));
+      return;
+    }
+    content.append(el("div", { class: "empty" },
+      el("h3", {}, "No faction tracking yet"),
+      el("p", {}, "Set up this force's faction objectives and goal currencies."),
+      el("button", {
+        class: "btn btn-primary",
+        onclick: async () => {
+          try {
+            await db.insert("faction_goal_trackers", {
+              label: `${faction?.name ?? "Faction"} objectives - ${force.name}`,
+              faction_id: force.faction_id,
+              player_id: force.player_id,
+              force_id: forceId,
+            });
+            toast("Faction tracking set up", "ok");
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
+          } catch (e) { toast(e.message ?? "Could not set up", "error"); }
+        },
+      }, "Set up faction objectives")));
     return;
   }
 
   await currenciesBlock(content, tracker, canEdit);
+  await objectivesBlock(content, tracker, canEdit);
   await factionBlock(content, force, faction, tracker, canEdit);
 }
 
@@ -70,15 +92,49 @@ async function currenciesBlock(content, tracker, canEdit) {
 }
 
 // -------------------------------------------------- faction-specific tables
+// Faction names in the database use curly apostrophes ("T’au Empire"), so
+// matching is done on a normalized name, never on the raw string.
+const normName = (s) => (s ?? "").replace(/[\u2018\u2019]/g, "'").trim().toLowerCase();
+
 async function factionBlock(content, force, faction, tracker, canEdit) {
-  const name = faction?.name ?? "";
-  if (name === "T'au Empire") await tauBlock(content, tracker, canEdit);
-  else if (name === "Tyranids") await tyranidBlock(content, tracker, canEdit);
-  else if (name === "Necrons") await necronBlock(content, tracker, canEdit);
-  else if (name === "Adeptus Custodes") await custodesBlock(content, tracker, canEdit);
-  else if (name === "Astra Militarum") await amBlock(content, force, canEdit);
+  const name = normName(faction?.name);
+  if (name === "t'au empire") await tauBlock(content, tracker, canEdit);
+  else if (name === "tyranids") await tyranidBlock(content, tracker, canEdit);
+  else if (name === "necrons") await necronBlock(content, tracker, canEdit);
+  else if (name === "adeptus custodes") await custodesBlock(content, tracker, canEdit);
+  else if (name === "astra militarum") await amBlock(content, force, canEdit);
   else content.append(el("p", { class: "muted" },
-    "This faction has no special crusade tracking yet, only its goal currencies above."));
+    "This faction has no special crusade tracking yet, only its objectives and goal currencies above."));
+}
+
+// ---------------------------------------------- generic objectives (any faction)
+async function objectivesBlock(content, tracker, canEdit) {
+  const rows = await db.select("faction_objectives", { eq: { tracker_id: tracker.id }, order: "sort" });
+  content.append(el("section", { class: "manage-block" },
+    el("div", { class: "manage-head" },
+      el("h2", { class: "section-title" }, "Objectives"),
+      canEdit
+        ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openObjectiveModal(null, tracker) }, "+ Objective")
+        : null),
+    rows.length
+      ? el("div", { class: "table-wrap" }, el("table", { class: "table" },
+          el("thead", {}, el("tr", {},
+            el("th", {}, "Objective"), el("th", {}, "Target"), el("th", {}, "Progress"),
+            el("th", {}, "Notes"), el("th", {}, ""))),
+          el("tbody", {}, ...rows.map((o) => el("tr", {},
+            el("td", { class: "td-lead" }, o.name),
+            el("td", {}, o.detail ?? ""),
+            el("td", {}, o.progress ?? ""),
+            el("td", {}, o.notes ?? ""),
+            canEdit
+              ? el("td", {}, el("button", {
+                  class: "btn btn-sm btn-ghost", onclick: () => openObjectiveModal(o, tracker),
+                }, "Edit"))
+              : null)))))
+      : el("p", { class: "muted" },
+          canEdit
+            ? "No objectives yet. Add the goals this force is working towards, e.g. a system to conquer or a number of battles to win."
+            : "No objectives tracked yet.")));
 }
 
 // ---- T'au Empire: the system war, planet by planet
@@ -560,3 +616,48 @@ function openLogModal(entry, force) {
         },
       }, entry ? "Save" : "Add"))));
 }
+
+// -------------------------------------------------- generic objective modal
+function openObjectiveModal(objective, tracker) {
+  const name = el("input", { class: "input", value: objective?.name ?? "", placeholder: "e.g. Conquer the Ides system" });
+  const detail = el("input", { class: "input", value: objective?.detail ?? "", placeholder: "Target or what counts as done" });
+  const progress = el("input", { class: "input", value: objective?.progress ?? "", placeholder: "Where it stands now" });
+  const notes = el("textarea", { class: "input", rows: 2 });
+  notes.value = objective?.notes ?? "";
+  const err = el("p", { class: "form-error", hidden: true });
+  openModal(objective ? "Edit objective" : "New objective", el("div", {},
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Objective"), name),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Target"), detail),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Progress"), progress),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Notes"), notes),
+    err,
+    el("div", { class: "btn-row" },
+      objective ? el("button", {
+        class: "btn btn-danger", onclick: async () => {
+          if (!confirm("Delete this objective?")) return;
+          try { await db.remove("faction_objectives", { id: objective.id }); closeModal(); toast("Objective deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
+          catch (e) { err.textContent = e.message; err.hidden = false; }
+        },
+      }, "Delete") : null,
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", {
+        class: "btn btn-primary",
+        onclick: async () => {
+          err.hidden = true;
+          if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
+          const row = {
+            name: name.value.trim(),
+            detail: detail.value.trim() || null,
+            progress: progress.value.trim() || null,
+            notes: notes.value.trim() || null,
+          };
+          try {
+            if (objective) await db.update("faction_objectives", row, { id: objective.id });
+            else await db.insert("faction_objectives", { ...row, tracker_id: tracker.id });
+            closeModal(); toast("Objective saved", "ok");
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
+          } catch (e) { err.textContent = e.message; err.hidden = false; }
+        },
+      }, objective ? "Save" : "Add"))));
+}
+

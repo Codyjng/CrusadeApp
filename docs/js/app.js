@@ -28,6 +28,7 @@ export const state = {
   myMember: null,    // member row for the selected crusade
   isLeader: false,   // founder or role 'leader' in the selected crusade
   isOrganizer: false,
+  reviewing: null,   // leader reviewing a force: { forceId, campaignId, forceName, playerName }
 };
 
 export async function loadUserData() {
@@ -68,6 +69,7 @@ export async function selectCampaign(id) {
     state.myMember?.role === "leader";
   if (id) localStorage.setItem("crusade.currentCampaign", id);
   else localStorage.removeItem("crusade.currentCampaign");
+  state.reviewing = null;
 }
 
 // Organizer-only: found a new crusade with yourself as its leader. Creates
@@ -126,6 +128,40 @@ export function navigate(hash) {
   location.hash = hash;
 }
 
+// Leader: review another player's Order of Battle. Picking a force loads it
+// on the Order of Battle page under a review banner until they go back.
+async function openReviewForcesModal() {
+  const [forces, players, factions] = await Promise.all([
+    db.select("forces", { eq: { campaign_id: state.campaignId }, order: "name" }),
+    db.select("players", { order: "name" }),
+    db.select("factions", { order: "name" }),
+  ]);
+  const playerById = Object.fromEntries(players.map((p) => [p.id, p]));
+  const factionById = Object.fromEntries(factions.map((f) => [f.id, f]));
+  openModal("Review forces", el("div", {},
+    el("p", { class: "muted" },
+      "Pick a force to open its Order of Battle. You can review and edit everything as usual; use Back to my forces to return to your own."),
+    el("div", { class: "review-list" },
+      forces.length
+        ? forces.map((f) => el("button", {
+            class: "review-row",
+            onclick: () => {
+              state.reviewing = {
+                forceId: f.id, campaignId: state.campaignId,
+                forceName: f.name,
+                playerName: playerById[f.player_id]?.name ?? "Unknown player",
+              };
+              closeModal();
+              navigate("#/oob");
+              render();
+            },
+          },
+            el("span", { class: "review-name" }, f.name),
+            el("span", { class: "review-meta" },
+              `${playerById[f.player_id]?.name ?? "Unknown player"} · ${factionById[f.faction_id]?.name ?? "No faction"}`)))
+        : el("p", { class: "muted" }, "No forces in this crusade yet."))));
+}
+
 // Alliances enrolled in the selected crusade (alliances are global rows,
 // joined to campaigns through campaign_alliances).
 export async function loadAlliances() {
@@ -163,6 +199,12 @@ async function render() {
   foot.innerHTML = "";
   foot.append(
     el("div", { class: "who" }, state.me.name),
+    state.isOrganizer
+      ? el("button", {
+          class: "btn btn-ghost btn-sm sidebar-new-crusade",
+          onclick: () => openNewCrusadeModal(),
+        }, "+ New crusade")
+      : null,
     el("button", {
       class: "btn btn-ghost btn-sm",
       onclick: async () => { await db.signOut(); state.me = null; render(); },
@@ -183,17 +225,11 @@ async function render() {
       ...state.campaigns.map((c) =>
         el("option", { value: c.id, selected: c.id === state.campaignId }, c.name)),
       state.campaigns.length === 0 ? el("option", {}, "No crusades yet") : null),
-    state.isOrganizer
-      ? el("button", {
-          class: "btn btn-sm btn-primary",
-          onclick: () => openNewCrusadeModal(),
-        }, "+ New crusade")
-      : null,
     state.isLeader
       ? el("button", {
           class: "btn btn-sm btn-ghost",
-          onclick: () => navigate("#/manage"),
-        }, "Manage crusade")
+          onclick: () => openReviewForcesModal(),
+        }, "Review forces")
       : null);
   main.append(bar);
   const content = el("div", { class: "view" });
