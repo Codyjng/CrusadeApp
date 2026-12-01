@@ -4,7 +4,7 @@ export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
-  const boolProps = ["checked", "selected", "disabled", "readonly", "multiple", "required"];
+  const boolProps = ["checked", "selected", "disabled", "readonly", "multiple", "required", "hidden"];
   for (const [k, v] of Object.entries(attrs)) {
     if (v == null) continue;
     if (k === "class") node.className = v;
