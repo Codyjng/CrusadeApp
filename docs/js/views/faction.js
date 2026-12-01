@@ -357,10 +357,12 @@ function openSystemModal(temperaments, templates, tracker, active, editing) {
     if (t) temperament.value = t.id;
     toast(`Temperament roll: ${r}`, "ok");
   } }, "Roll D6");
-  const tempNote = el("p", { class: "muted", style: "margin:4px 0 0" });
+  const tempNote = el("p", { class: "muted", style: "margin:5px 0 0", hidden: true });
   const updateTempNote = () => {
     const t = temperaments.find((x) => x.id === temperament.value);
-    tempNote.textContent = manualTemp(t) ? "Note: Manually handle this effect" : "";
+    const manual = manualTemp(t);
+    tempNote.textContent = manual ? "Note: Manually handle this effect" : "";
+    tempNote.hidden = !manual;
   };
   temperament.addEventListener("change", updateTempNote);
   updateTempNote();
@@ -380,11 +382,10 @@ function openSystemModal(temperaments, templates, tracker, active, editing) {
       : "Roll or pick the inhabitants' temperament, choose how many planets the system holds, and the planets are generated from the type tables with the Core World first. Deterministic temperament modifiers (Warlike, Ideologues, Corrupt, Dictatorship) are applied to the generated powers."),
     el("label", { class: "field" }, el("span", { class: "field-label" }, "System name"), name),
     el("div", { class: "grid-2" },
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Temperament"), temperament),
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Temperament"), temperament, tempNote),
       el("div", { class: "field" }, el("span", { class: "field-label" }, "Roll"), roll)),
-    tempNote,
     el("div", { class: "grid-2" },
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Planets"), count),
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Number of Planets"), count),
       editing ? null : el("label", { class: "check" }, auto, "Generate planets automatically")),
     err,
     el("div", { class: "btn-row" },
