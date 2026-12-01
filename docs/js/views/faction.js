@@ -283,6 +283,8 @@ function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
       selected: planet ? s.id === planet.system_id : s.id === activeSystem?.id,
     }, s.name + (s.is_active ? " (active)" : ""))));
   const core = el("input", { type: "checkbox", checked: !!planet?.is_core_world });
+  const mil = el("input", { class: "input", value: planet?.military_power ?? "" });
+  const dip = el("input", { class: "input", value: planet?.diplomat_power ?? "" });
   const template = el("select", { class: "select", onchange: () => {
     const t = templates.find((x) => x.id === template.value);
     if (!t) return;
@@ -291,8 +293,29 @@ function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
   } },
     el("option", { value: "" }, "—"),
     ...templates.map((t) => el("option", { value: t.id, selected: t.id === planet?.template_id }, t.name)));
-  const mil = el("input", { class: "input", value: planet?.military_power ?? "" });
-  const dip = el("input", { class: "input", value: planet?.diplomat_power ?? "" });
+  const roll = el("button", { class: "btn btn-sm", type: "button", onclick: () => {
+    const first = rollD6();
+    const second = rollD6();
+    const typeName = first <= 4
+      ? COMMON_PLANETS[second - 1]
+      : HIGH_VALUE_PLANETS[Math.ceil(second / 2) - 1];
+    const t = templates.find((x) => normName(x.name) === normName(typeName));
+    if (t) { template.value = t.id; template.dispatchEvent(new Event("change")); }
+    toast(`Rolled ${first} + ${second}: ${t?.name ?? typeName}`, "ok");
+  } }, "Roll D6");
+  // read-only description of the selected planet class
+  const classDesc = el("p", { class: "muted", style: "margin:5px 0 0;white-space:pre-line" });
+  const updateClassDesc = () => {
+    const t = templates.find((x) => x.id === template.value);
+    const lines = [];
+    if (t?.description) lines.push(t.description);
+    if (t?.assimilation_abilities) lines.push(`Assimilation abilities: ${t.assimilation_abilities}`);
+    if (t?.supply_line_effect) lines.push(`Supply line effect: ${t.supply_line_effect}`);
+    classDesc.textContent = lines.join("\n");
+    classDesc.hidden = lines.length === 0;
+  };
+  template.addEventListener("change", updateClassDesc);
+  updateClassDesc();
   const assimilated = el("input", { type: "checkbox", checked: !!planet?.assimilated });
   const razed = el("input", { type: "checkbox", checked: !!planet?.razed });
   const supply = el("input", { type: "checkbox", checked: !!planet?.added_to_supply_line });
@@ -305,9 +328,11 @@ function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
       el("label", { class: "field" }, el("span", { class: "field-label" }, "System"), system)),
     el("div", { class: "grid-2" },
       el("label", { class: "field" }, el("span", { class: "field-label" }, "Class"), template),
-      el("div", { class: "grid-2" },
-        el("label", { class: "field" }, el("span", { class: "field-label" }, "Mil"), mil),
-        el("label", { class: "field" }, el("span", { class: "field-label" }, "Dip"), dip))),
+      el("div", { class: "field" }, el("span", { class: "field-label" }, "Roll"), roll)),
+    classDesc,
+    el("div", { class: "grid-2" },
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Military power"), mil),
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Diplomat power"), dip)),
     el("div", { class: "grid-2" },
       el("label", { class: "check" }, core, "Core world"),
       el("label", { class: "check" }, assimilated, "Assimilated")),
