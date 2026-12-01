@@ -145,6 +145,13 @@ const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
 const COMMON_PLANETS = ["Mining", "Civilian", "Military Base", "Agri", "Traders' Hub", "Shrine"];
 const HIGH_VALUE_PLANETS = ["Research", "Fleet Installation", "Political Centre"];
 const rollD6 = () => 1 + Math.floor(Math.random() * 6);
+// template names in the database carry a "World" suffix the roll tables omit
+// ("Mining" vs "Mining World"), so match either direction
+const tmplMatch = (a, b) => {
+  const x = normName(a);
+  const y = normName(b);
+  return !!x && !!y && (x === y || x.startsWith(y) || y.startsWith(x));
+};
 // temperaments whose modifiers are not automated at generation time
 const MANUAL_TEMPS = ["prideful", "trade contacts"];
 const manualTemp = (t) => MANUAL_TEMPS.some((m) => (t?.name ?? "").toLowerCase().includes(m));
@@ -299,7 +306,7 @@ function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
     const typeName = first <= 4
       ? COMMON_PLANETS[second - 1]
       : HIGH_VALUE_PLANETS[Math.ceil(second / 2) - 1];
-    const t = templates.find((x) => normName(x.name) === normName(typeName));
+    const t = templates.find((x) => tmplMatch(x.name, typeName));
     if (t) { template.value = t.id; template.dispatchEvent(new Event("change")); }
     toast(`Rolled ${first} + ${second}: ${t?.name ?? typeName}`, "ok");
   } }, "Roll D6");
@@ -461,7 +468,7 @@ function openSystemModal(temperaments, templates, tracker, active, editing) {
                 const typeName = first <= 4
                   ? COMMON_PLANETS[second - 1]
                   : HIGH_VALUE_PLANETS[Math.ceil(second / 2) - 1];
-                const tmpl = templates.find((x) => normName(x.name) === normName(typeName));
+                const tmpl = templates.find((x) => tmplMatch(x.name, typeName));
                 let mil = tmpl?.military_power ?? null;
                 let dip = tmpl?.diplomat_power ?? null;
                 if (tname.includes("warlike") && mil != null) mil += 1;
