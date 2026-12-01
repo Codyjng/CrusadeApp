@@ -80,7 +80,7 @@ export async function render(content) {
     : myForces[0].id;
 
   const units = await db.select("units", { eq: { force_id: forceId }, order: "name" });
-  const [honors, scars, honorLinks, scarLinks, factions, myParts, rpLinks, requisitions, rpSpends] = await Promise.all([
+  const [honors, scars, honorLinks, scarLinks, factions, myParts, rpLinks, requisitions, rpSpends, goalTrackers] = await Promise.all([
     db.select("battle_honors"),
     db.select("battle_scars"),
     db.select("unit_battle_honors", { in: { unit_id: units.map((u) => u.id) } }),
@@ -90,6 +90,7 @@ export async function render(content) {
     db.select("unit_requisitions", { in: { unit_id: units.map((u) => u.id) } }),
     db.select("requisitions", { order: "name" }),
     db.select("requisition_spends", { eq: { force_id: forceId }, order: "spent_on" }),
+    db.select("faction_goal_trackers", { eq: { force_id: forceId } }),
   ]);
   const force = myForces.find((f) => f.id === forceId);
   const faction = factions.find((f) => f.id === force.faction_id);
@@ -215,6 +216,26 @@ export async function render(content) {
     rpCard,
     statCard(`${crusadePoints}`, "Crusade points"),
     statCard(`${battlesWon} / ${battlesPlayed}`, "Battles won / played")));
+
+  // faction objectives: only when this faction has crusade tracking
+  if (goalTrackers.length) {
+    let currencies = [];
+    try {
+      currencies = await db.select("goal_currencies", { eq: { tracker_id: goalTrackers[0].id }, order: "name" });
+    } catch {}
+    content.append(el("section", { class: "faction-obj" },
+      el("div", { class: "faction-obj-head" },
+        el("h2", { class: "section-title" }, "Faction objectives"),
+        el("button", {
+          class: "btn btn-sm",
+          onclick: () => { location.hash = `#/faction/${forceId}`; },
+        }, "Open faction page")),
+      currencies.length
+        ? el("div", { class: "stat-cards" },
+            ...currencies.map((c) => statCard(String(c.value ?? 0), c.name ?? "Objective")))
+        : el("p", { class: "muted" },
+            "This faction tracks special crusade objectives. Open the faction page to set them up.")));
+  }
 
   const groups = {};
   for (const u of units) (groups[u.battlefield_role ?? "Units"] ??= []).push(u);

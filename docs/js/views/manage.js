@@ -16,14 +16,12 @@ export async function render(content) {
     return;
   }
 
-  const [phases, alliances, members, players, forces, blessings, factions] = await Promise.all([
+  const [phases, alliances, members, players, forces] = await Promise.all([
     db.select("campaign_phases", { eq: { campaign_id: state.campaignId }, order: "phase" }),
     loadAlliances(),
     db.select("campaign_members", { eq: { campaign_id: state.campaignId }, order: "player_id" }),
     db.select("players", { order: "name" }),
     db.select("forces", { eq: { campaign_id: state.campaignId }, order: "name" }),
-    db.select("blessings", { order: "name" }),
-    db.select("factions", { order: "name" }),
   ]);
   const playerById = Object.fromEntries(players.map((p) => [p.id, p]));
   const allianceName = (id) => alliances.find((a) => a.id === id)?.name ?? "—";
@@ -107,34 +105,8 @@ export async function render(content) {
       el("label", { class: "check" },
         ooaScars, "Show out of action and battle scars")));
 
-  // blessings available to this crusade: scoped to its type (null = any)
-  const crusadeBlessings = blessings.filter((b) => !b.crusade_type || b.crusade_type === state.campaign?.scoring_type);
-  const factionName = (id) => factions.find((f) => f.id === id)?.name ?? "Any army";
-  const blessingRows = crusadeBlessings.length
-    ? crusadeBlessings.map((b) => el("tr", {},
-        el("td", {}, b.name),
-        el("td", {}, b.faction_id ? factionName(b.faction_id) : "Any army"),
-        el("td", { class: "blessing-desc" }, b.description ?? ""),
-        state.isOrganizer ? el("td", {}, el("button", { class: "btn btn-sm", onclick: () => openBlessingModal(b) }, "Edit")) : null))
-    : [el("tr", {}, el("td", { colspan: state.isOrganizer ? 4 : 3, class: "muted" },
-        "No blessings yet for this crusade type."))];
-  const blessingBlock = el("section", { class: "manage-block" },
-    el("h2", { class: "section-title" }, "Blessings"),
-    state.isOrganizer
-      ? null
-      : el("p", { class: "muted" }, "Only crusade organizers can add or edit blessings."),
-    el("table", { class: "table" },
-      el("thead", {}, el("tr", {},
-        el("th", {}, "Name"), el("th", {}, "Army"), el("th", {}, "Effect"),
-        state.isOrganizer ? el("th", {}, "") : null)),
-      el("tbody", {}, ...blessingRows)),
-    state.isOrganizer
-      ? el("div", { class: "btn-row" },
-          el("button", { class: "btn btn-sm btn-primary", onclick: () => openBlessingModal(null) }, "+ Blessing"))
-      : null);
-
   content.append(el("h1", { class: "page-title" }, "Manage crusade"),
-    settingsBlock, phaseBlock, allianceBlock, blessingBlock, memberBlock);
+    settingsBlock, phaseBlock, allianceBlock, memberBlock);
 }
 
 // ---------------------------------------------------------------- modals
@@ -258,65 +230,6 @@ function openMemberModal(members, players, member = null) {
         },
       }, member ? "Save" : "Add"))));
 }
-
-function openBlessingModal(blessing) {
-  const name = el("input", { class: "input", value: blessing?.name ?? "", placeholder: "Blessing name" });
-  const desc = el("textarea", { class: "input", rows: 4 });
-  desc.value = blessing?.description ?? "";
-  const faction = el("select", { class: "select" },
-    el("option", { value: "" }, "Any army"));
-  loadFactions().then((factions) => {
-    for (const f of factions)
-      faction.append(el("option", { value: f.id, selected: f.id === blessing?.faction_id }, f.name));
-  });
-  const crusade = el("select", { class: "select" },
-    el("option", { value: "" }, "Any crusade"),
-    el("option", { value: "standard", selected: blessing?.crusade_type === "standard" }, "Standard"),
-    el("option", { value: "tyrannic_war", selected: blessing?.crusade_type === "tyrannic_war" }, "Tyrannic War"),
-    el("option", { value: "pariah_nexus", selected: blessing?.crusade_type === "pariah_nexus" }, "Pariah Nexus"));
-  const err = el("p", { class: "form-error", hidden: true });
-  openModal(blessing ? "Edit blessing" : "New blessing", el("div", {},
-    el("p", { class: "muted" }, "Blessings are picked before a battle by the player with fewer crusade points. Scope them to an army or a crusade type, or leave both open."),
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Name"), name),
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Effect"), desc),
-    el("div", { class: "grid-2" },
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Army"), faction),
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Crusade type"), crusade)),
-    err,
-    el("div", { class: "btn-row" },
-      blessing ? el("button", {
-        class: "btn btn-danger", onclick: async () => {
-          if (!confirm("Delete this blessing? Battles that picked it keep their record, but it can no longer be chosen.")) return;
-          try { await db.remove("blessings", { id: blessing.id }); closeModal(); toast("Blessing deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
-          catch (e) { err.textContent = e.message; err.hidden = false; }
-        },
-      }, "Delete") : null,
-      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
-      el("button", {
-        class: "btn btn-primary",
-        onclick: async () => {
-          err.hidden = true;
-          if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
-          const row = {
-            name: name.value.trim(),
-            description: desc.value.trim() || null,
-            faction_id: faction.value || null,
-            crusade_type: crusade.value || null,
-          };
-          try {
-            if (blessing) await db.update("blessings", row, { id: blessing.id });
-            else await db.insert("blessings", row);
-            closeModal(); toast("Blessing saved", "ok");
-            window.dispatchEvent(new HashChangeEvent("hashchange"));
-          } catch (e) { err.textContent = e.message; err.hidden = false; }
-        },
-      }, blessing ? "Save" : "Add"))));
-}
-
-async function loadFactions() {
-  return db.select("factions", { order: "name" });
-}
-
 function openAllianceModal(alliances) {
   const name = el("input", { class: "input", placeholder: "Alliance name" });
   const err = el("p", { class: "form-error", hidden: true });

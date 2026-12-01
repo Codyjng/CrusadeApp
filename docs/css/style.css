@@ -761,3 +761,55 @@ td .tag { margin-left: 5px; }
   gap: 12px; line-height: 1.7;
 }
 .help-tip-xp { color: var(--bone-dim); font-variant-numeric: tabular-nums; }
+
+/* ---- Crusade Overview tabs ---- */
+.tab-bar {
+  display: flex; gap: 4px; flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 18px;
+}
+.tab-btn {
+  appearance: none; background: none; border: none;
+  border-bottom: 2px solid transparent;
+  padding: 8px 14px 9px; margin-bottom: -1px;
+  font: inherit; font-size: 14px; color: var(--muted);
+  cursor: pointer;
+}
+.tab-btn:hover { color: var(--bone); }
+.tab-btn.active { color: var(--brass-bright); border-bottom-color: var(--brass); }
+.overview-pane > .manage-block:first-child { margin-top: 0; }
+.res-name { font-weight: 600; color: var(--bone); }
+
+/* ---- Faction objectives section on the Order of Battle page ---- */
+.faction-obj { margin-top: 22px; }
+.faction-obj-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; flex-wrap: wrap;
+}
+
+/* ---- Battle modal: team sections ---- */
+.team-wrap { display: flex; flex-direction: column; gap: 12px; margin-bottom: 10px; }
+.team-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--iron-1);
+  overflow: hidden;
+}
+.team-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 12px;
+  background: var(--iron-2);
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.team-chevron { flex: none; color: var(--muted); }
+.team-chevron:hover { color: var(--brass-bright); }
+.team-name { font-weight: 600; color: var(--bone); }
+.team-count { margin-left: auto; font-size: 12.5px; color: var(--muted); }
+.team-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.team-sub {
+  margin: 4px 0 0; font-size: 12px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+}
+.team-blessings { border-bottom: 1px dashed var(--line-soft); padding-bottom: 8px; }
+.team-card .part-rows { display: flex; flex-direction: column; gap: 10px; }

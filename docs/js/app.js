@@ -2,13 +2,16 @@
 import { initDb, db } from "./db.js";
 import { el, $, toast, openModal, closeModal } from "./ui.js";
 import * as login from "./views/login.js";
+import * as overview from "./views/overview.js";
 import * as oob from "./views/oob.js";
 import * as battles from "./views/battles.js";
 import * as story from "./views/story.js";
 import * as standings from "./views/standings.js";
 import * as manage from "./views/manage.js";
+import * as faction from "./views/faction.js";
 
 const routes = {
+  overview: { view: overview, label: "Crusade Overview" },
   oob: { view: oob, label: "Order of Battle" },
   battles: { view: battles, label: "Battles" },
   story: { view: story, label: "Story" },
@@ -195,8 +198,10 @@ async function render() {
   main.append(bar);
   const content = el("div", { class: "view" });
   main.append(content);
+  const factionMatch = (location.hash || "").match(/^#\/faction\/([0-9a-f-]{8,})/i);
   try {
-    await routes[route].view.render(content);
+    if (factionMatch) await faction.render(content, factionMatch[1]);
+    else await routes[route].view.render(content);
   } catch (err) {
     console.error(err);
     content.append(el("div", { class: "empty" },

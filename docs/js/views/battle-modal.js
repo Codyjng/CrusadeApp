@@ -1,10 +1,14 @@
 // Shared battle form: the same popup for players and the crusade leader.
 // mode: "player" (my force pre-seeded), "leader" (any forces), "edit".
+// Participants are grouped into collapsible team sections (one per alliance
+// seat) and blessings are assigned at the team level (battle_team_blessings).
 import { db } from "../db.js";
 import { el, openModal, closeModal, toast, fmtDate } from "../ui.js";
 import { state } from "../app.js";
 
 const TRASH_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+const CHEVRON_DOWN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>';
+const CHEVRON_RIGHT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>';
 
 // Lightweight popup layered on top of the battle modal. openModal would wipe
 // the unsaved battle form, so secondary popups use this instead.
@@ -26,17 +30,23 @@ const SIZES = ["Incursion", "Strike Force", "Onslaught"];
 const RESULTS = ["win", "loss", "draw"];
 
 export async function openBattleModal({ mode = "player", battleId = null } = {}) {
-  const [phases, forces, members, agendas, blessings] = await Promise.all([
+  const [phases, forces, members, agendas, blessings, campAlliances, allAlliances] = await Promise.all([
     db.select("campaign_phases", { eq: { campaign_id: state.campaignId }, order: "phase" }),
     db.select("forces", { eq: { campaign_id: state.campaignId }, order: "name" }),
     db.select("campaign_members", { eq: { campaign_id: state.campaignId } }),
     db.select("agendas", { order: "name" }),
     db.select("blessings", { order: "name" }),
+    db.select("campaign_alliances", { eq: { campaign_id: state.campaignId }, order: "seat" }),
+    db.select("alliances"),
   ]);
+  const allianceName = Object.fromEntries(allAlliances.map((a) => [a.id, a.name]));
   const allianceOfForce = Object.fromEntries(
     forces.map((f) => [f.id, members.find((m) => m.player_id === f.player_id)?.alliance_id ?? null]));
+  const seatOfAlliance = Object.fromEntries(campAlliances.map((ca) => [ca.alliance_id, ca.seat]));
+  const seatOfForce = (fid) => seatOfAlliance[allianceOfForce[fid]] ?? 1;
 
-  let battle = null, existingParts = [], existingAgendas = [], existingBlessings = [], existingSpends = [];
+  let battle = null, existingParts = [], existingAgendas = [], existingBlessings = [],
+    existingTeamBlessings = [], existingSpends = [];
   if (battleId) {
     battle = (await db.select("battles", { eq: { id: battleId } }))[0];
     existingParts = await db.select("battle_participants", { eq: { battle_id: battleId } });
@@ -46,6 +56,7 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
     existingBlessings = existingParts.length
       ? await db.select("participant_blessings", { in: { participant_id: existingParts.map((p) => p.id) } })
       : [];
+    existingTeamBlessings = await db.select("battle_team_blessings", { eq: { battle_id: battleId } });
     existingSpends = await db.select("requisition_spends", { eq: { battle_id: battleId } });
   }
   const reqs = await db.select("requisitions", { order: "name" });
@@ -57,7 +68,42 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
     : [];
 
   const isLeaderMode = mode === "leader" || state.isLeader;
-  const rows = []; // {forceSel, resultSel, vp, agendaChecks, spends, existing, removed}
+  const rows = []; // {seat, forceSel, resultSel, vp, agendaChecks, spends, existing, removed}
+
+  // teams: one section per alliance seat; a campaign with no alliances gets a
+  // single default team, and extra teams can be added up to three
+  const teamDefs = campAlliances.map((ca) => ({
+    seat: ca.seat, name: allianceName[ca.alliance_id] ?? `Team ${ca.seat}`,
+  }));
+  if (!teamDefs.length) teamDefs.push({ seat: 1, name: "Team 1" });
+  // a saved battle may reference a seat this campaign no longer defines
+  for (const p of existingParts) {
+    const seat = p.team ?? seatOfForce(p.force_id);
+    if (seat && !teamDefs.some((t) => t.seat === seat))
+      teamDefs.push({ seat, name: `Team ${seat}` });
+  }
+  teamDefs.sort((a, b) => a.seat - b.seat);
+
+  // team-level blessing checks, one set per seat
+  const teamBlessingChecks = {};
+  for (const t of teamDefs)
+    teamBlessingChecks[t.seat] = blessings.map((b) => ({
+      id: b.id, name: b.name, faction_id: b.faction_id, crusade_type: b.crusade_type,
+      description: b.description,
+      checked: existingTeamBlessings.some((eb) => eb.team === t.seat && eb.blessing_id === b.id),
+    }));
+  // legacy: battles saved before team blessings pre-check the union of the
+  // participants' own blessings, so nothing is lost on the first re-save
+  if (battleId && !existingTeamBlessings.length) {
+    for (const p of existingParts) {
+      const seat = p.team ?? seatOfForce(p.force_id);
+      if (!teamBlessingChecks[seat]) continue;
+      for (const eb of existingBlessings.filter((x) => x.participant_id === p.id)) {
+        const chk = teamBlessingChecks[seat].find((c) => c.id === eb.blessing_id);
+        if (chk) chk.checked = true;
+      }
+    }
+  }
 
   const name = el("input", { class: "input", value: battle?.name ?? "", placeholder: "Battle name (optional)" });
   const phase = el("select", { class: "select" },
@@ -70,7 +116,19 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
   notes.value = battle?.notes ?? "";
   const err = el("p", { class: "form-error", hidden: true });
 
-  const addRow = (part = null) => {
+  const collapsed = new Set();
+  const teamSections = {}; // seat -> {section, partList, countEl, drawBlessings}
+  const updateCounts = () => {
+    for (const t of teamDefs) {
+      const sec = teamSections[t.seat];
+      if (!sec) continue;
+      const n = rows.filter((r) => r.seat === t.seat && !r.removed && r.forceSel.value).length;
+      sec.countEl.textContent = n === 1 ? "1 participant" : `${n} participants`;
+    }
+  };
+
+  const addRow = (part = null, seat = null) => {
+    const rowSeat = seat ?? (part ? (part.team ?? seatOfForce(part.force_id)) : 1);
     const forceSel = el("select", { class: "select" },
       ...forces.map((f) => el("option", { value: f.id, selected: f.id === part?.force_id },
         `${f.name}${allianceOfForce[f.id] ? "" : " (no alliance)"}`)));
@@ -132,53 +190,6 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
     };
     forceSel.addEventListener("change", drawAgendas);
     drawAgendas();
-
-    // searchable blessing picker: same pattern as agendas, scoped to the
-    // force's faction (null = any army) and this crusade's type (null = any)
-    const blessingChecks = blessings.map((b) => ({
-      id: b.id, name: b.name, faction_id: b.faction_id, crusade_type: b.crusade_type,
-      description: b.description,
-      checked: !!(part && existingBlessings.some((eb) => eb.participant_id === part.id && eb.blessing_id === b.id)),
-    }));
-    const blessingSearch = el("input", {
-      class: "input agenda-search", type: "search",
-      placeholder: "Search blessings…",
-      oninput: () => drawBlessings(),
-    });
-    const blessingList = el("div", { class: "agenda-list" });
-    const blessingRow = (b, selected) => el("div", { class: `agenda-row${selected ? " is-selected" : ""}` },
-      el("button", {
-        class: "agenda-row-name", type: "button",
-        title: selected ? "Click to remove" : "Click to add",
-        onclick: () => { b.checked = !b.checked; drawBlessings(); },
-      }, selected ? "✓ " : "+ ", b.name),
-      b.description
-        ? el("button", {
-            class: "btn-link agenda-info-link", type: "button",
-            onclick: () => overlayModal(b.name, el("div", { class: "agenda-info" }, el("p", {}, b.description))),
-          }, "info")
-        : null);
-    const drawBlessings = () => {
-      const force = forces.find((f) => f.id === forceSel.value);
-      const q = blessingSearch.value.trim().toLowerCase();
-      const allowed = (c) => (!c.faction_id || c.faction_id === force?.faction_id)
-        && (!c.crusade_type || c.crusade_type === state.campaign?.scoring_type);
-      blessingList.innerHTML = "";
-      const selected = blessingChecks.filter((c) => c.checked);
-      blessingList.append(...selected.map((c) => blessingRow(c, true)));
-      const shown = blessingChecks.filter((c) => !c.checked && allowed(c)
-        && (!q || c.name.toLowerCase().includes(q)));
-      if (shown.length) {
-        blessingList.append(el("div", { class: "agenda-results-label" },
-          q ? "Search results" : "All blessings"));
-        blessingList.append(...shown.map((c) => blessingRow(c, false)));
-      } else if (!selected.length) {
-        blessingList.append(el("p", { class: "muted agenda-empty" },
-          force ? "No blessings available for this force." : "Select a force to see its blessings."));
-      }
-    };
-    forceSel.addEventListener("change", drawBlessings);
-    drawBlessings();
 
     // requisition points: the force's current balance, this battle's spends
     // as removable chips (removing one refunds the RP), and a builder for new
@@ -272,7 +283,7 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
       spendChips);
     drawRp();
 
-    const row = { forceSel, resultSel, vp, agendaChecks, blessingChecks, spends, existing: part, removed: false };
+    const row = { seat: rowSeat, forceSel, resultSel, vp, agendaChecks, spends, existing: part, removed: false };
     rows.push(row);
     const removeBtn = el("button", {
       class: "icon-btn", type: "button", "aria-label": "Remove participant",
@@ -281,29 +292,133 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
           el("p", {}, "Are you sure you want to delete this participant?"),
           el("div", { class: "btn-row" },
             el("button", { class: "btn", type: "button", onclick: () => ov.remove() }, "Cancel"),
-            el("button", { class: "btn btn-danger", type: "button", onclick: () => { ov.remove(); row.removed = true; rowEl.remove(); } }, "Delete"))));
+            el("button", { class: "btn btn-danger", type: "button", onclick: () => { ov.remove(); row.removed = true; rowEl.remove(); updateCounts(); } }, "Delete"))));
       },
     });
     removeBtn.innerHTML = TRASH_ICON;
     const rowEl = el("div", { class: "part-row" },
       el("div", { class: "part-main" }, forceSel, resultSel, vp,
         (!battleId || isLeaderMode) ? removeBtn : null),
-      agendaSearch, agendaList, blessingSearch, blessingList, rpRow);
-    partRows.append(rowEl);
+      agendaSearch, agendaList, rpRow);
+    const sec = teamSections[rowSeat];
+    if (sec) sec.partList.append(rowEl);
+    updateCounts();
   };
 
-  const partRows = el("div", { class: "part-rows" });
-  const addPartBtn = el("button", {
+  const buildTeamSection = (t) => {
+    const blessingChecks = teamBlessingChecks[t.seat];
+    const blessingSearch = el("input", {
+      class: "input agenda-search", type: "search",
+      placeholder: "Search blessings…",
+      oninput: () => drawBlessings(),
+    });
+    const blessingList = el("div", { class: "agenda-list" });
+    const blessingRow = (b, selected) => el("div", { class: `agenda-row${selected ? " is-selected" : ""}` },
+      el("button", {
+        class: "agenda-row-name", type: "button",
+        title: selected ? "Click to remove" : "Click to add",
+        onclick: () => { b.checked = !b.checked; drawBlessings(); },
+      }, selected ? "✓ " : "+ ", b.name),
+      b.description
+        ? el("button", {
+            class: "btn-link agenda-info-link", type: "button",
+            onclick: () => overlayModal(b.name, el("div", { class: "agenda-info" }, el("p", {}, b.description))),
+          }, "info")
+        : null);
+    const drawBlessings = () => {
+      // a team blessing applies when it is general, matches this crusade's
+      // type, or matches any force fighting on this team
+      const factionIds = new Set(rows
+        .filter((r) => r.seat === t.seat && !r.removed)
+        .map((r) => forces.find((f) => f.id === r.forceSel.value)?.faction_id)
+        .filter(Boolean));
+      const q = blessingSearch.value.trim().toLowerCase();
+      const allowed = (c) => (!c.faction_id || factionIds.has(c.faction_id))
+        && (!c.crusade_type || c.crusade_type === state.campaign?.scoring_type);
+      blessingList.innerHTML = "";
+      const selected = blessingChecks.filter((c) => c.checked);
+      blessingList.append(...selected.map((c) => blessingRow(c, true)));
+      const shown = blessingChecks.filter((c) => !c.checked && allowed(c)
+        && (!q || c.name.toLowerCase().includes(q)));
+      if (shown.length) {
+        blessingList.append(el("div", { class: "agenda-results-label" },
+          q ? "Search results" : "All blessings"));
+        blessingList.append(...shown.map((c) => blessingRow(c, false)));
+      } else if (!selected.length) {
+        blessingList.append(el("p", { class: "muted agenda-empty" },
+          factionIds.size ? "No blessings available for this team." : "Add a participant to see its blessings."));
+      }
+    };
+
+    const partList = el("div", { class: "part-rows" });
+    const countEl = el("span", { class: "team-count" });
+    const body = el("div", { class: "team-body" },
+      el("div", { class: "team-blessings" },
+        el("h4", { class: "team-sub" }, "Blessings (team-wide)"),
+        blessingSearch, blessingList),
+      el("h4", { class: "team-sub" }, "Participants"),
+      partList,
+      isLeaderMode || !battleId
+        ? el("button", {
+            class: "btn btn-sm", type: "button",
+            onclick: () => addRow(null, t.seat),
+          }, "+ Add participant")
+        : null);
+    const chevron = el("button", {
+      class: "icon-btn team-chevron", type: "button",
+      "aria-label": `Collapse ${t.name}`,
+      onclick: toggle,
+    });
+    const toggle = () => {
+      if (collapsed.has(t.seat)) {
+        collapsed.delete(t.seat);
+        body.hidden = false;
+        chevron.innerHTML = CHEVRON_DOWN;
+        chevron.setAttribute("aria-label", `Collapse ${t.name}`);
+      } else {
+        collapsed.add(t.seat);
+        body.hidden = true;
+        chevron.innerHTML = CHEVRON_RIGHT;
+        chevron.setAttribute("aria-label", `Expand ${t.name}`);
+      }
+    };
+    chevron.innerHTML = CHEVRON_DOWN;
+    const head = el("div", { class: "team-head" },
+      chevron,
+      el("span", { class: "team-name" }, t.name),
+      countEl);
+    const section = el("div", { class: "team-card" }, head, body);
+    drawBlessings();
+    teamSections[t.seat] = { section, partList, countEl, drawBlessings };
+    return section;
+  };
+
+  const teamsWrap = el("div", { class: "team-wrap" });
+  for (const t of teamDefs) teamsWrap.append(buildTeamSection(t));
+
+  const addTeamBtn = el("button", {
     class: "btn btn-sm", type: "button",
-    onclick: () => addRow(),
-  }, "+ Add participant");
+    onclick: () => {
+      const next = Math.min(3, Math.max(...teamDefs.map((t) => t.seat), 0) + 1);
+      if (teamDefs.some((t) => t.seat === next)) return;
+      const t = { seat: next, name: `Team ${next}` };
+      teamDefs.push(t);
+      teamBlessingChecks[next] = blessings.map((b) => ({
+        id: b.id, name: b.name, faction_id: b.faction_id, crusade_type: b.crusade_type,
+        description: b.description, checked: false,
+      }));
+      teamsWrap.append(buildTeamSection(t));
+      addTeamBtn.hidden = teamDefs.length >= 3;
+    },
+  }, "+ Add team");
+  addTeamBtn.hidden = teamDefs.length >= 3;
 
   const body = el("div", {},
     field("Name", name), field("Phase", phase), field("Battle size", size), field("Date", date),
     field("Notes", notes),
-    el("h3", { class: "form-section" }, "Participants"),
-    partRows,
-    isLeaderMode || !battleId ? addPartBtn : null,
+    el("h3", { class: "form-section" }, "Teams"),
+    teamsWrap,
+    isLeaderMode || !battleId ? addTeamBtn : null,
     err,
     el("div", { class: "btn-row" },
       el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
@@ -324,10 +439,10 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
       .filter((r) => !r.removed)
       .map((r) => ({
         force_id: r.forceSel.value,
+        team: r.seat,
         result: r.resultSel.value || null,
         score_points: r.vp.value === "" ? null : +r.vp.value,
         agendaIds: r.agendaChecks.filter((c) => c.checked).map((c) => c.id),
-        blessingIds: r.blessingChecks.filter((c) => c.checked).map((c) => c.id),
         existing: r.existing,
       }))
       .filter((p) => p.force_id);
@@ -368,7 +483,7 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
         bid = created[0].id;
       }
       for (const p of parts) {
-        const { agendaIds, blessingIds, existing, ...clean } = p;
+        const { agendaIds, existing, ...clean } = p;
         let pid;
         if (existing) {
           await db.update("battle_participants", clean, { id: existing.id });
@@ -380,9 +495,14 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
         await db.remove("participant_agendas", { participant_id: pid });
         if (agendaIds.length)
           await db.insert("participant_agendas", agendaIds.map((a) => ({ participant_id: pid, agenda_id: a, completed: true })));
-        await db.remove("participant_blessings", { participant_id: pid });
-        if (blessingIds.length)
-          await db.insert("participant_blessings", blessingIds.map((b) => ({ participant_id: pid, blessing_id: b })));
+      }
+      // team blessings: one set of picks per team, stored per seat
+      for (const seatStr of Object.keys(teamBlessingChecks)) {
+        const seat = +seatStr;
+        const ids = teamBlessingChecks[seat].filter((c) => c.checked).map((c) => c.id);
+        await db.remove("battle_team_blessings", { battle_id: bid, team: seat });
+        if (ids.length)
+          await db.insert("battle_team_blessings", ids.map((b) => ({ battle_id: bid, team: seat, blessing_id: b })));
       }
       // write the spends, then move each force's requisition_points by its
       // delta; a unit-attached spend also writes the unit_requisitions link
