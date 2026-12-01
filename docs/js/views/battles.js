@@ -4,6 +4,10 @@ import { el, fmtDate } from "../ui.js";
 import { state, loadAlliances } from "../app.js";
 import { openBattleModal } from "./battle-modal.js";
 
+// Battles view: "mine" (only battles my forces play) or "all", remembered per browser
+let battleView = "mine";
+try { battleView = localStorage.getItem("crusade.battleView") ?? "mine"; } catch {}
+
 export async function render(content) {
   if (!state.campaignId) {
     content.append(el("p", { class: "muted" }, "Select a crusade first."));
@@ -25,21 +29,45 @@ export async function render(content) {
   allianceById = Object.fromEntries(alliances.map((a) => [a.id, a]));
   allianceOfForce = Object.fromEntries(forces.map((f) =>
     [f.id, members.find((m) => m.player_id === f.player_id)?.alliance_id ?? null]));
-  const byPhase = {};
-  for (const b of battles) (byPhase[b.campaign_phase_id] ??= []).push(b);
-
   const parts = battles.length
     ? await db.select("battle_participants", { in: { battle_id: battles.map((b) => b.id) } })
     : [];
   const partsByBattle = {};
   for (const p of parts) (partsByBattle[p.battle_id] ??= []).push(p);
 
+  // "My battles" keeps only battles where one of my forces takes part
+  const myForceIds = forces.filter((f) => f.player_id === state.me.id).map((f) => f.id);
+  const shown = battleView === "mine" && myForceIds.length
+    ? battles.filter((b) => (partsByBattle[b.id] ?? []).some((p) => myForceIds.includes(p.force_id)))
+    : battles;
+  const shownByPhase = {};
+  for (const b of shown) (shownByPhase[b.campaign_phase_id] ??= []).push(b);
+
+  const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+  const setView = (v) => {
+    battleView = v;
+    try { localStorage.setItem("crusade.battleView", v); } catch {}
+    rerender();
+  };
+
   content.append(el("div", { class: "page-head" },
     el("h1", { class: "page-title" }, "Battles"),
-    el("button", {
-      class: "btn btn-primary",
-      onclick: () => openBattleModal({ mode: state.isLeader ? "leader" : "player" }),
-    }, "+ New battle")));
+    el("div", { class: "btn-row" },
+      myForceIds.length
+        ? el("div", { class: "view-toggle" },
+            el("button", {
+              class: `view-btn${battleView === "mine" ? " active" : ""}`,
+              onclick: () => setView("mine"),
+            }, "My battles"),
+            el("button", {
+              class: `view-btn${battleView === "all" ? " active" : ""}`,
+              onclick: () => setView("all"),
+            }, "All battles"))
+        : null,
+      el("button", {
+        class: "btn btn-primary",
+        onclick: () => openBattleModal({ mode: state.isLeader ? "leader" : "player" }),
+      }, "+ New battle"))));
 
   if (!battles.length) {
     content.append(el("div", { class: "empty" },
@@ -51,9 +79,16 @@ export async function render(content) {
       }, "+ New battle")));
     return;
   }
+  if (!shown.length) {
+    content.append(el("div", { class: "empty" },
+      el("h3", {}, "No battles of yours yet"),
+      el("p", {}, "Battles your forces take part in will show up here."),
+      el("button", { class: "btn", onclick: () => setView("all") }, "Show all battles")));
+    return;
+  }
 
   for (const phase of phases) {
-    const list = byPhase[phase.id] ?? [];
+    const list = shownByPhase[phase.id] ?? [];
     if (!list.length) continue;
     content.append(el("section", { class: "phase-block" },
       el("h2", { class: "section-title" },
