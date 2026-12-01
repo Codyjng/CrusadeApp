@@ -44,6 +44,7 @@ export function openModal(title, contentNode, { wide = false } = {}) {
     el("div", { class: "modal-body" }, contentNode));
   const backdrop = el("div", { class: "modal-backdrop", onclick: (e) => { if (e.target === backdrop) closeModal(); } }, box);
   root.append(backdrop);
+  for (const t of box.querySelectorAll("table")) makeSortable(t);
   document.body.classList.add("modal-open");
   escListener = (e) => { if (e.key === "Escape") closeModal(); };
   document.addEventListener("keydown", escListener);
@@ -74,4 +75,46 @@ export function confirmModal(message, onYes) {
 export function fmtDate(d) {
   if (!d) return "—";
   return new Date(d + (d.length === 10 ? "T12:00:00" : "")).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+// Click a column title to sort a table by it; click again to flip the
+// direction. Numeric sort when every value in the column parses as a
+// number, otherwise a natural text sort. Cells holding inputs sort by the
+// input's value instead of its (empty) text.
+export function makeSortable(table) {
+  if (table.dataset.sortable) return;
+  table.dataset.sortable = "1";
+  const head = table.tHead, body = table.tBodies[0];
+  if (!head || !body || !head.rows.length) return;
+  const cellKey = (cell) => {
+    if (!cell) return "";
+    const input = cell.querySelector("input, select, textarea");
+    if (input && !["checkbox", "button", "submit"].includes(input.type))
+      return String(input.value ?? "");
+    return (cell.innerText ?? cell.textContent ?? "").trim();
+  };
+  for (const th of head.rows[0].cells) {
+    th.classList.add("sortable");
+    th.addEventListener("click", () => {
+      const dir = th.dataset.sortDir === "asc" ? "desc" : "asc";
+      for (const c of head.rows[0].cells) {
+        delete c.dataset.sortDir;
+        c.classList.remove("sort-asc", "sort-desc");
+      }
+      th.dataset.sortDir = dir;
+      th.classList.add(dir === "asc" ? "sort-asc" : "sort-desc");
+      const rows = [...body.rows];
+      const keys = rows.map((tr) => cellKey(tr.cells[th.cellIndex]));
+      const numeric = keys.every((k) => k !== "" && !isNaN(Number(k.replace(/[,\s$]/g, ""))));
+      const norm = (k) => (numeric ? Number(k.replace(/[,\s$]/g, "")) : k.toLowerCase());
+      const order = rows.map((_, i) => i).sort((a, b) => {
+        const ka = norm(keys[a]), kb = norm(keys[b]);
+        const cmp = typeof ka === "number" && typeof kb === "number"
+          ? ka - kb
+          : String(ka).localeCompare(String(kb), undefined, { numeric: true });
+        return dir === "asc" ? cmp : -cmp;
+      });
+      for (const i of order) body.append(rows[i]);
+    });
+  }
 }

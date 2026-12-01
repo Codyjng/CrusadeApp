@@ -10,6 +10,13 @@ import { openCopyUnits } from "./copy-units.js";
 let unitView = "cards";
 try { unitView = localStorage.getItem("crusade.unitView") ?? "cards"; } catch {}
 
+// units filter/sort state, shared by the card and list views; reset when
+// the user leaves the Order of Battle page
+let unitFilter = { search: "", role: "", active: "", sort: "" };
+window.addEventListener("hashchange", () => {
+  if (!location.hash.startsWith("#/oob")) unitFilter = { search: "", role: "", active: "", sort: "" };
+});
+
 // the [▾] menu beside "+ New unit"; any click outside it closes it
 let openSplitMenu = null;
 document.addEventListener("click", (e) => {
@@ -263,24 +270,17 @@ export async function render(content) {
             "This faction tracks special crusade objectives. Open the faction page to set them up.")));
   }
 
-  const groups = {};
-  for (const u of units) (groups[u.battlefield_role ?? "Units"] ??= []).push(u);
   const roleOrder = ["Character", "Battleline", "Troops", "Elite", "Fast Attack", "Heavy Support", "Units"];
   const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
-  const setView = (v) => {
-    unitView = v;
-    try { localStorage.setItem("crusade.unitView", v); } catch {}
-    rerender();
-  };
-  const viewToggle = el("div", { class: "view-toggle" },
-    el("button", {
-      class: `view-btn${unitView === "cards" ? " active" : ""}`,
-      onclick: () => setView("cards"),
-    }, "Cards"),
-    el("button", {
-      class: `view-btn${unitView === "list" ? " active" : ""}`,
-      onclick: () => setView("list"),
-    }, "List"));
+  const cardsBtn = el("button", {
+    class: `view-btn${unitView === "cards" ? " active" : ""}`,
+    onclick: () => setView("cards"),
+  }, "Cards");
+  const listBtn = el("button", {
+    class: `view-btn${unitView === "list" ? " active" : ""}`,
+    onclick: () => setView("list"),
+  }, "List");
+  const viewToggle = el("div", { class: "view-toggle" }, cardsBtn, listBtn);
   // [+ New unit][▾]: the caret opens a menu with extra unit actions
   const unitMenu = el("div", { class: "split-menu", hidden: true },
     el("button", {
@@ -301,24 +301,83 @@ export async function render(content) {
     }, "▾"),
     unitMenu);
   const headActions = el("div", { class: "unit-head-actions" }, viewToggle, newUnitSplit);
+
+  // filter/sort toolbar, shared by the card and list views
+  const rolesPresent = [...new Set(units.map((u) => u.battlefield_role ?? "Units"))];
+  const unitSearch = el("input", { class: "input input-sm units-search", type: "search",
+    placeholder: "Search units", value: unitFilter.search,
+    oninput: (e) => { unitFilter.search = e.target.value; rebuildGrid(); } });
+  const roleSel = el("select", { class: "select select-sm", "aria-label": "Filter by battlefield role",
+    onchange: (e) => { unitFilter.role = e.target.value; rebuildGrid(); } },
+    el("option", { value: "" }, "All roles"),
+    ...rolesPresent.map((r) => el("option", { value: r, selected: r === unitFilter.role }, r)));
+  const activeSel = el("select", { class: "select select-sm", "aria-label": "Filter by status",
+    onchange: (e) => { unitFilter.active = e.target.value; rebuildGrid(); } },
+    el("option", { value: "" }, "All"),
+    el("option", { value: "active", selected: unitFilter.active === "active" }, "Active"),
+    el("option", { value: "reserve", selected: unitFilter.active === "reserve" }, "Reserve"));
   const grid = el("div", { class: "unit-grid" });
-  let togglePlaced = false;
-  for (const role of roleOrder.concat(Object.keys(groups).filter((g) => !roleOrder.includes(g)))) {
-    if (!groups[role]) continue;
-    // the Cards/List toggle sits on the right side of the "Units" heading
-    // (or the first heading when every unit carries a battlefield role)
-    const showToggle = role === "Units" || (!togglePlaced && !groups.Units);
-    if (showToggle) togglePlaced = true;
-    grid.append(el("div", { class: "unit-role-head" },
-      el("h3", { class: "unit-role" }, role),
-      showToggle ? headActions : null));
-    grid.append(unitView === "list"
-      ? unitList(groups[role], honorLinks, scarLinks, honorById, scarById)
-      : el("div", { class: "unit-cards" },
-          ...groups[role].map((u) => unitCard(u, honorLinks, scarLinks, honorById, scarById))));
-  }
+  const sortSel = el("select", { class: "select select-sm", "aria-label": "Sort units",
+    onchange: (e) => { unitFilter.sort = e.target.value; rebuildGrid(); } },
+    el("option", { value: "", selected: !unitFilter.sort }, "Sort: name"),
+    el("option", { value: "points", selected: unitFilter.sort === "points" }, "Sort: points"),
+    el("option", { value: "xp", selected: unitFilter.sort === "xp" }, "Sort: XP"),
+    el("option", { value: "cp", selected: unitFilter.sort === "cp" }, "Sort: crusade points"));
+  const clearBtn = el("button", { class: "btn btn-sm btn-ghost", hidden: true,
+    onclick: () => {
+      unitFilter = { search: "", role: "", active: "", sort: "" };
+      unitSearch.value = ""; roleSel.value = ""; activeSel.value = ""; sortSel.value = "";
+      rebuildGrid();
+    },
+  }, "Clear filters");
+  const countLabel = el("span", { class: "units-count" });
+  const toolbar = el("div", { class: "units-toolbar" },
+    unitSearch, roleSel, activeSel, sortSel, clearBtn, countLabel);
+  const setView = (v) => {
+    unitView = v;
+    try { localStorage.setItem("crusade.unitView", v); } catch {}
+    cardsBtn.classList.toggle("active", v === "cards");
+    listBtn.classList.toggle("active", v === "list");
+    rebuildGrid();
+  };
+  const rebuildGrid = () => {
+    let shown = units;
+    if (unitFilter.search)
+      shown = shown.filter((u) => (u.name ?? "").toLowerCase().includes(unitFilter.search.toLowerCase()));
+    if (unitFilter.role) shown = shown.filter((u) => (u.battlefield_role ?? "Units") === unitFilter.role);
+    if (unitFilter.active === "active") shown = shown.filter((u) => u.is_active);
+    if (unitFilter.active === "reserve") shown = shown.filter((u) => !u.is_active);
+    if (unitFilter.sort === "points") shown = [...shown].sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
+    else if (unitFilter.sort === "xp") shown = [...shown].sort((a, b) => (b.xp ?? 0) - (a.xp ?? 0));
+    else if (unitFilter.sort === "cp") shown = [...shown].sort((a, b) => unitCp(b) - unitCp(a));
+    else shown = [...shown].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+    clearBtn.hidden = !unitFilter.search && !unitFilter.role && !unitFilter.active && !unitFilter.sort;
+    countLabel.textContent = `${shown.length} of ${units.length}`;
+    grid.replaceChildren();
+    const groups = {};
+    for (const u of shown) (groups[u.battlefield_role ?? "Units"] ??= []).push(u);
+    let togglePlaced = false;
+    for (const role of roleOrder.concat(Object.keys(groups).filter((g) => !roleOrder.includes(g)))) {
+      if (!groups[role]) continue;
+      // the Cards/List toggle sits on the right side of the "Units" heading
+      // (or the first heading when every unit carries a battlefield role)
+      const showToggle = role === "Units" || (!togglePlaced && !groups.Units);
+      if (showToggle) togglePlaced = true;
+      grid.append(el("div", { class: "unit-role-head" },
+        el("h3", { class: "unit-role" }, role),
+        showToggle ? headActions : null));
+      grid.append(unitView === "list"
+        ? unitList(groups[role], honorLinks, scarLinks, honorById, scarById)
+        : el("div", { class: "unit-cards" },
+            ...groups[role].map((u) => unitCard(u, honorLinks, scarLinks, honorById, scarById))));
+    }
+    if (Object.keys(groups).length === 0)
+      grid.append(el("p", { class: "muted" }, "No units match the current filters."));
+  };
   if (units.length) {
+    content.append(toolbar);
     content.append(grid);
+    rebuildGrid();
   } else {
     content.append(el("div", { class: "unit-role-head" },
       el("h3", { class: "unit-role" }, "Units"), headActions));

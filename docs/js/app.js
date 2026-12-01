@@ -1,6 +1,6 @@
 // App shell: session, routing, crusade selection, permissions.
 import { initDb, db } from "./db.js";
-import { el, $, toast, openModal, closeModal } from "./ui.js";
+import { el, $, toast, openModal, closeModal, makeSortable } from "./ui.js";
 import * as login from "./views/login.js";
 import * as overview from "./views/overview.js";
 import * as oob from "./views/oob.js";
@@ -244,6 +244,9 @@ async function render() {
       el("h3", {}, "Something went wrong loading this page"),
       el("p", {}, err.message ?? String(err))));
   }
+
+  // every table on the page gets click-to-sort column titles
+  for (const t of content.querySelectorAll("table")) makeSortable(t);
 }
 
 window.addEventListener("hashchange", render);
