@@ -55,8 +55,10 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
 
   const err = el("p", { class: "form-error", hidden: true });
 
-  // catalogs with add/remove
-  const chipList = (catalog, links, key, table, limit, warnText, onChange) => {
+  // catalogs with add/remove; addFilter limits what the picker offers
+  // (existing chips stay visible even if they no longer pass the filter)
+  const chipList = (catalog, links, key, table, limit, warnText, onChange, addFilter) => {
+    const keep = addFilter ?? (() => true);
     const wrap = el("div", { class: "chip-list" });
     const count = () => links.filter((l) => !l._removed).length;
     const warn = el("p", { class: "rule-warn", hidden: count() > limit }, warnText);
@@ -77,7 +79,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     };
     const addSel = el("select", { class: "select select-sm" },
       el("option", { value: "" }, `Add ${key === "honor_id" ? "battle honor" : key === "scar_id" ? "battle scar" : "requisition"}…`),
-      ...catalog.map((c) => el("option", { value: c.id }, c.name)));
+      ...catalog.filter(keep).map((c) => el("option", { value: c.id }, c.name)));
     const addBtn = el("button", {
       class: "btn btn-sm", type: "button",
       onclick: () => {
@@ -92,8 +94,12 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     redraw();
     return { node: el("div", {}, wrap, el("div", { class: "chip-add" }, addSel, addBtn), warn), links, key, table };
   };
+  // honors apply when they are core rules (no scope), belong to this
+  // crusade's type, or belong to the force's faction
+  const honorApplies = (h) => (!h.faction_id || h.faction_id === force?.faction_id)
+    && (!h.crusade_type || h.crusade_type === state.campaign?.scoring_type);
   const honorCtl = chipList(honors, [...myHonors], "honor_id", "unit_battle_honors", LIMITS.MAX_HONORS,
-    `Core rules allow up to ${LIMITS.MAX_HONORS} battle honors per unit.`, () => updateCp());
+    `Core rules allow up to ${LIMITS.MAX_HONORS} battle honors per unit.`, () => updateCp(), honorApplies);
   const scarCtl = chipList(scars, [...myScars], "scar_id", "unit_battle_scars", LIMITS.MAX_SCARS,
     `Core rules allow up to ${LIMITS.MAX_SCARS} battle scars per unit.`, () => updateCp());
   // attaching a requisition costs the force RP; removing one refunds it

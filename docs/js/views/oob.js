@@ -1,6 +1,6 @@
 // Homepage: battle queue, new-battle card, and my Order of Battle.
 import { db } from "../db.js";
-import { el, $, esc, toast, fmtDate } from "../ui.js";
+import { el, $, esc, toast, fmtDate, openModal, closeModal } from "../ui.js";
 import { state, selectCampaign } from "../app.js";
 import { openBattleModal } from "./battle-modal.js";
 import { openUnitModal } from "./unit-modal.js";
@@ -80,13 +80,16 @@ export async function render(content) {
     : myForces[0].id;
 
   const units = await db.select("units", { eq: { force_id: forceId }, order: "name" });
-  const [honors, scars, honorLinks, scarLinks, factions, myParts] = await Promise.all([
+  const [honors, scars, honorLinks, scarLinks, factions, myParts, rpLinks, requisitions, rpSpends] = await Promise.all([
     db.select("battle_honors"),
     db.select("battle_scars"),
     db.select("unit_battle_honors", { in: { unit_id: units.map((u) => u.id) } }),
     db.select("unit_battle_scars", { in: { unit_id: units.map((u) => u.id) } }),
     db.select("factions"),
     db.select("battle_participants", { eq: { force_id: forceId } }),
+    db.select("unit_requisitions", { in: { unit_id: units.map((u) => u.id) } }),
+    db.select("requisitions", { order: "name" }),
+    db.select("requisition_spends", { eq: { force_id: forceId }, order: "spent_on" }),
   ]);
   const force = myForces.find((f) => f.id === forceId);
   const faction = factions.find((f) => f.id === force.faction_id);
@@ -132,9 +135,84 @@ export async function render(content) {
   const statCard = (num, label) => el("div", { class: "stat-card" },
     el("span", { class: "stat-num" }, String(num)),
     el("span", { class: "stat-label" }, label));
+
+  // supply limit: pencil on the card opens a direct edit, no need for Edit force
+  const PENCIL_ICON = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>';
+  const openSupplyEdit = () => {
+    const input = el("input", { class: "input", type: "number", value: force.supply_limit ?? 1000 });
+    openModal("Edit supply limit", el("div", {},
+      el("p", { class: "muted" }, `Supply used by active units: ${supplyUsed}.`),
+      el("label", { class: "field" },
+        el("span", { class: "field-label" }, "Supply limit"),
+        input),
+      el("div", { class: "btn-row" },
+        el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+        el("button", {
+          class: "btn btn-primary",
+          onclick: async () => {
+            try {
+              await db.update("forces", { supply_limit: +input.value || 0 }, { id: force.id });
+              closeModal();
+              toast("Supply limit updated", "ok");
+              rerender();
+            } catch (e) { toast(e.message, "err"); }
+          },
+        }, "Save"))));
+  };
+  const supplyCard = statCard(`${supplyUsed} / ${force.supply_limit ?? 0}`, "Supply used / limit");
+  supplyCard.append(el("button", {
+    class: "icon-btn stat-pencil", type: "button", "aria-label": "Edit supply limit",
+    onclick: (e) => { e.stopPropagation(); openSupplyEdit(); },
+  }));
+  supplyCard.querySelector(".stat-pencil").innerHTML = PENCIL_ICON;
+  // requisition points: click the card for every RP purchase this force has made
+  const openRpHistory = () => {
+    const reqById = Object.fromEntries(requisitions.map((r) => [r.id, r]));
+    const unitById = Object.fromEntries(units.map((u) => [u.id, u]));
+    const onUnits = rpLinks.map((l) => ({
+      name: reqById[l.requisition_id]?.name ?? "Unknown requisition",
+      detail: unitById[l.unit_id]?.name ?? "Unknown unit",
+      date: l.purchased_on,
+    })).sort((a, b) => (a.date ?? "").localeCompare(b.date ?? ""));
+    const spends = rpSpends.map((s) => ({
+      name: reqById[s.requisition_id]?.name ?? "Unknown requisition",
+      detail: `${s.amount ?? 1} RP${s.note ? ` · ${s.note}` : ""}`,
+      date: s.spent_on,
+    }));
+    openModal("Requisition points", el("div", { class: "rp-history" },
+      el("p", { class: "rp-balance" },
+        el("strong", {}, `${force.requisition_points ?? 0} RP`), " current balance"),
+      el("h3", { class: "form-section" }, "On units"),
+      onUnits.length
+        ? el("ul", { class: "rp-list" },
+            ...onUnits.map((r) => el("li", {},
+              el("span", { class: "rp-name" }, r.name),
+              el("span", { class: "rp-detail" },
+                [r.detail, r.date ? fmtDate(r.date) : ""].filter(Boolean).join(" · ") || "—"))))
+        : el("p", { class: "muted" }, "No requisitions attached to units yet."),
+      el("h3", { class: "form-section" }, "Battle spends"),
+      spends.length
+        ? el("ul", { class: "rp-list" },
+            ...spends.map((r) => el("li", {},
+              el("span", { class: "rp-name" }, r.name),
+              el("span", { class: "rp-detail" },
+                [r.detail, r.date ? fmtDate(r.date) : ""].filter(Boolean).join(" · ") || "—"))))
+        : el("p", { class: "muted" }, "No battle spends recorded yet.")));
+  };
+  const rpCard = statCard(`${force.requisition_points ?? 0}`, "Requisition points");
+  rpCard.classList.add("stat-clickable");
+  rpCard.setAttribute("role", "button");
+  rpCard.setAttribute("tabindex", "0");
+  rpCard.setAttribute("aria-label", "Requisition points history");
+  rpCard.append(el("span", { class: "stat-hint" }, "history"));
+  rpCard.addEventListener("click", openRpHistory);
+  rpCard.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRpHistory(); }
+  });
+
   content.append(el("div", { class: "stat-cards" },
-    statCard(`${supplyUsed} / ${force.supply_limit ?? 0}`, "Supply used / limit"),
-    statCard(`${force.requisition_points ?? 0}`, "Requisition points"),
+    supplyCard,
+    rpCard,
     statCard(`${crusadePoints}`, "Crusade points"),
     statCard(`${battlesWon} / ${battlesPlayed}`, "Battles won / played")));
 

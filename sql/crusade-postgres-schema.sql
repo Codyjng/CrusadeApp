@@ -261,7 +261,9 @@ create table battle_honors (
                                         -- Legendary only); null = not a relic
   crusade_points       integer default 0,
   crusade_points_titanic integer default 0,
-  am_commendation_cost integer
+  am_commendation_cost integer,
+  faction_id           uuid references factions(id), -- null = not faction-specific
+  crusade_type         text            -- null = core rules; else campaigns.scoring_type
 );
 
 -- A unit holds at most 3 battle honors (6 for a CHARACTER). unit_details
@@ -346,7 +348,8 @@ create table agendas (
   type        text,                   -- General / Faction-specific / campaign types
   description text,
   scoring     text,
-  faction_id  uuid references factions(id)  -- null = general agenda
+  faction_id  uuid references factions(id),  -- null = general agenda
+  crusade_type text                   -- null = faction/general; else campaigns.scoring_type
 );
 
 -- which agendas each participant completed in a battle

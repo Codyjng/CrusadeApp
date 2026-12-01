@@ -57,7 +57,8 @@ export async function render(content) {
         const force = forces.find((f) => f.player_id === m.player_id);
         return el("tr", {},
           el("td", { class: "td-lead" }, p?.name ?? "?",
-            p?.id === state.campaign?.leader_player_id ? el("span", { class: "tag tag-honor" }, "founder") : null),
+            p?.id === state.campaign?.leader_player_id ? el("span", { class: "tag tag-honor" }, "founder") : null,
+            p?.supabase_user_id ? el("span", { class: "tag" }, "signed in") : null),
           el("td", {}, allianceName(m.alliance_id)),
           el("td", {}, m.role === "leader" ? "Leader" : "Player"),
           el("td", {}, force?.name ?? el("span", { class: "muted" }, "—")),
@@ -105,7 +106,7 @@ export async function render(content) {
         ooaScars, "Show out of action and battle scars")));
 
   content.append(el("h1", { class: "page-title" }, "Manage crusade"),
-    settingsBlock, phaseBlock, memberBlock, allianceBlock);
+    settingsBlock, phaseBlock, allianceBlock, memberBlock);
 }
 
 // ---------------------------------------------------------------- modals
@@ -151,14 +152,31 @@ function openMemberModal(members, players, member = null) {
   const candidates = players.filter((p) =>
     member ? p.id === member.player_id : !members.some((m) => m.player_id === p.id));
   const err = el("p", { class: "form-error", hidden: true });
-  if (!candidates.length && !member) {
-    openModal("Add player", el("div", {},
-      el("p", { class: "muted" }, "Everyone on the roster is already in this crusade. Players join by signing up and being added here, or ask them to register first."),
-      el("div", { class: "btn-row" }, el("button", { class: "btn", onclick: () => closeModal() }, "Close"))));
-    return;
-  }
-  const player = el("select", { class: "select" },
-    ...candidates.map((p) => el("option", { value: p.id, selected: member?.player_id === p.id }, p.name)));
+  // players are found by email: every account gets a players row (contact =
+  // its email), so searching contact finds anyone who has been added in
+  // Supabase. Invite emails come later, once there is a paid mail provider.
+  const emailSearch = el("input", {
+    class: "input", type: "search", placeholder: "Search by email…",
+    oninput: () => drawCandidates(),
+  });
+  const player = el("select", { class: "select" });
+  const noneFound = el("p", { class: "muted", hidden: true },
+    "No player with that email. Add them in the Supabase dashboard (Authentication > Add user), then search again here.");
+  const drawCandidates = () => {
+    const q = emailSearch.value.trim().toLowerCase();
+    const list = candidates.filter((p) => !q
+      || (p.contact ?? "").toLowerCase().includes(q)
+      || (p.name ?? "").toLowerCase().includes(q));
+    player.innerHTML = "";
+    for (const p of list)
+      player.append(el("option", { value: p.id, selected: member?.player_id === p.id },
+        p.name + (p.contact ? ` (${p.contact})` : "") + (p.supabase_user_id ? " (signed in)" : "")));
+    if (!list.length)
+      player.append(el("option", { value: "" },
+        q ? "No matching player" : "No players left to add"));
+    noneFound.hidden = !(q && !list.length);
+  };
+  drawCandidates();
   const alliance = el("select", { class: "select" }, el("option", { value: "" }, "Choose an alliance…"));
   const role = el("select", { class: "select" },
     el("option", { value: "player", selected: member?.role !== "leader" }, "Player"),
@@ -169,7 +187,9 @@ function openMemberModal(members, players, member = null) {
   });
 
   openModal(member ? "Edit player" : "Add player", el("div", {},
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Search by email"), emailSearch),
     el("label", { class: "field" }, el("span", { class: "field-label" }, "Player"), player),
+    noneFound,
     el("label", { class: "field" }, el("span", { class: "field-label" }, "Alliance"), alliance),
     el("label", { class: "field" }, el("span", { class: "field-label" }, "Role"), role),
     err,
@@ -188,7 +208,13 @@ function openMemberModal(members, players, member = null) {
       el("button", {
         class: "btn btn-primary",
         onclick: async () => {
-          if (!player.value) { err.textContent = "Choose a player."; err.hidden = false; return; }
+          err.hidden = true;
+          if (!player.value) {
+            err.textContent = emailSearch.value.trim()
+              ? "No player with that email yet. Add them in Supabase first."
+              : "Choose a player.";
+            err.hidden = false; return;
+          }
           if (!alliance.value) { err.textContent = "Every player fights for an alliance — choose one."; err.hidden = false; return; }
           const row = {
             player_id: player.value,

@@ -105,28 +105,42 @@ export async function render(content) {
 let forceById = {}, factionById = {}, allianceById = {}, allianceOfForce = {};
 
 function battleRow(b, parts) {
-  const played = parts.filter((p) => p.result);
-  const winner = played.find((p) => p.result === "win");
-  return el("div", { class: "battle-row" },
+  const winners = parts.filter((p) => p.result === "win");
+  // forces of the same alliance share a column; an unallied force stands alone
+  const teams = [];
+  for (const p of parts) {
+    const key = allianceOfForce[p.force_id] ?? `solo:${p.force_id}`;
+    let team = teams.find((t) => t.key === key);
+    if (!team) { team = { key, parts: [] }; teams.push(team); }
+    team.parts.push(p);
+  }
+  const open = () => openBattleModal({ mode: "edit", battleId: b.id });
+  return el("div", {
+    class: "battle-row", role: "button", tabindex: "0",
+    "aria-label": `Open battle ${b.name || "Unnamed battle"}`,
+    onclick: open,
+    onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } },
+  },
     el("div", { class: "battle-row-main" },
-      el("button", {
-        class: "battle-name",
-        onclick: () => openBattleModal({ mode: "edit", battleId: b.id }),
-      }, b.name || "Unnamed battle"),
+      el("span", { class: "battle-name" }, b.name || "Unnamed battle"),
       el("span", { class: "battle-meta" },
         [b.table_size, b.battle_date ? fmtDate(b.battle_date) : null].filter(Boolean).join(" · ") || "—")),
     el("div", { class: "battle-vs" },
-      ...parts.flatMap((p, i) => {
-        const f = forceById[p.force_id];
-        return [
-          i > 0 ? el("span", { class: "vs" }, "vs") : null,
-          el("span", { class: `participant${p.result ? ` result-${p.result}` : ""}` },
-            f?.name ?? "?",
-            el("span", { class: "part-detail" },
-              [allianceOfForce[p.force_id] ? allianceById[allianceOfForce[p.force_id]]?.name : "",
-               p.score_points != null ? `${p.score_points} VP` : "",
-               p.result ?? ""].filter(Boolean).join(" · ") || "—")),
-        ];
-      })),
-    winner ? el("span", { class: "tag tag-won" }, `${forceById[winner.force_id]?.name ?? "?"} won`) : null);
+      ...teams.flatMap((t, i) => [
+        i > 0 ? el("span", { class: "vs" }, "vs") : null,
+        el("div", { class: "battle-team" },
+          ...t.parts.map((p) => {
+            const f = forceById[p.force_id];
+            return el("div", { class: "participant" },
+              f?.name ?? "?",
+              el("span", { class: "part-detail" },
+                [allianceOfForce[p.force_id] ? allianceById[allianceOfForce[p.force_id]]?.name : "",
+                 p.score_points != null ? `${p.score_points} VP` : ""].filter(Boolean).join(" · ") || "—"));
+          })),
+      ])),
+    winners.length
+      ? el("div", { class: "battle-winner" },
+          el("span", { class: "battle-winner-label" }, "Winner:"),
+          ...winners.map((w) => el("span", { class: "tag tag-won" }, forceById[w.force_id]?.name ?? "?")))
+      : null);
 }

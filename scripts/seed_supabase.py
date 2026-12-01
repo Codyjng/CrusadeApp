@@ -40,6 +40,14 @@ SCORING_DEFAULTS = {
     "Onslaught":    (1, 4, 5),
 }
 
+# Notion agenda type -> campaigns.scoring_type value (catalog scoping)
+AGENDA_CRUSADE_TYPES = {
+    "Campaign - Tyrannic Wars": "tyrannic_war",
+    "Campaign - Pariah Nexus": "pariah_nexus",
+    "Campaign - Nachmund Gauntlet": "nachmund_gauntlet",
+    "Campaign - Armageddon": "armageddon",
+}
+
 RESULT_MAP = {"win": "win", "lose": "loss", "draw": "draw"}
 
 
@@ -293,19 +301,39 @@ def build_rows(export_dir, leader_name):
         "crusade_points_titanic": num(s["crusade_points_titanic"]) or 0,
     } for s in scars]
 
-    d["battle_honors"] = [{
-        "id": uid(h["notion_page_id"]),
-        "name": h["name"].strip(),
-        "type": txt(h["type"]),
-        "category": txt(h["category"]),
-        "relic_category": txt(h["relic_category"]),
-        "unit_type": txt(h["unit_type"]),
-        "description": txt(h["description"]),
-        "effect": txt(h["effect"]),
-        "crusade_points": num(h["crusade_points"]) or 0,
-        "crusade_points_titanic": num(h["crusade_points_titanic"]) or 0,
-        "am_commendation_cost": num(h["am_commendation_cost"]),
-    } for h in honors]
+    # faction name lookup shared by honors and agendas ("none" = crusade-wide)
+    faction_name_by_pid = {norm(f["notion_page_id"]): f["faction_name"].strip().lower() for f in factions}
+
+    def honor_scope(h):
+        """(faction_id, crusade_type) for a battle_honors export row."""
+        category = txt(h["category"])
+        if category == "Tyrannic Wars":
+            return None, "tyrannic_war"
+        if category == "Faction":
+            pid = first_id(h.get("faction_ids"))
+            if pid and faction_name_by_pid.get(norm(pid)) == "none":
+                return None, None
+            return uid(pid), None
+        return None, None
+
+    d["battle_honors"] = []
+    for h in honors:
+        fid, ctype = honor_scope(h)
+        d["battle_honors"].append({
+            "id": uid(h["notion_page_id"]),
+            "name": h["name"].strip(),
+            "type": txt(h["type"]),
+            "category": txt(h["category"]),
+            "relic_category": txt(h["relic_category"]),
+            "unit_type": txt(h["unit_type"]),
+            "description": txt(h["description"]),
+            "effect": txt(h["effect"]),
+            "crusade_points": num(h["crusade_points"]) or 0,
+            "crusade_points_titanic": num(h["crusade_points_titanic"]) or 0,
+            "am_commendation_cost": num(h["am_commendation_cost"]),
+            "faction_id": fid,
+            "crusade_type": ctype,
+        })
 
     d["requisitions"] = [{
         "id": uid(r["notion_page_id"]),
@@ -318,7 +346,6 @@ def build_rows(export_dir, leader_name):
 
     # agendas filed under the "None" faction in Notion are crusade-wide:
     # store them with faction_id = null so every force sees them
-    faction_name_by_pid = {norm(f["notion_page_id"]): f["faction_name"].strip().lower() for f in factions}
     def agenda_faction(s):
         pid = first_id(s)
         if pid and faction_name_by_pid.get(norm(pid)) == "none":
@@ -332,6 +359,7 @@ def build_rows(export_dir, leader_name):
         "description": txt(a["description"]),
         "scoring": txt(a["scoring"]),
         "faction_id": agenda_faction(a["faction_ids"]),
+        "crusade_type": AGENDA_CRUSADE_TYPES.get(txt(a["type"])),
     } for a in agendas]
 
     # ---- battles + participants --------------------------------------

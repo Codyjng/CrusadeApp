@@ -77,6 +77,7 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
     const vp = el("input", { class: "input input-sm", type: "number", value: part?.score_points ?? "" });
     const agendaChecks = agendas.map((a) => ({
       id: a.id, name: a.name, faction_id: a.faction_id,
+      crusade_type: a.crusade_type,
       type: a.type, description: a.description, scoring: a.scoring,
       checked: !!(part && existingAgendas.some((ea) => ea.participant_id === part.id && ea.agenda_id === a.id)),
     }));
@@ -107,22 +108,22 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
     const drawAgendas = () => {
       const force = forces.find((f) => f.id === forceSel.value);
       const q = agendaSearch.value.trim().toLowerCase();
+      // an agenda applies when it is general (no faction, no crusade scope),
+      // matches the force's faction, or matches this crusade's type
+      const allowed = (c) => (!c.faction_id || c.faction_id === force?.faction_id)
+        && (!c.crusade_type || c.crusade_type === state.campaign?.scoring_type);
       agendaList.innerHTML = "";
       const selected = agendaChecks.filter((c) => c.checked);
       agendaList.append(...selected.map((c) => agendaRow(c, true)));
-      if (q) {
-        const shown = agendaChecks.filter((c) => !c.checked
-          && (!c.faction_id || c.faction_id === force?.faction_id)
-          && c.name.toLowerCase().includes(q));
-        if (shown.length)
-          agendaList.append(el("div", { class: "agenda-results-label" }, "Search results"));
+      const shown = agendaChecks.filter((c) => !c.checked && allowed(c)
+        && (!q || c.name.toLowerCase().includes(q)));
+      if (shown.length) {
+        agendaList.append(el("div", { class: "agenda-results-label" },
+          q ? "Search results" : "All agendas"));
         agendaList.append(...shown.map((c) => agendaRow(c, false)));
-        if (!shown.length && !selected.length)
-          agendaList.append(el("p", { class: "muted agenda-empty" },
-            force ? "No matching agendas for this force." : "Select a force to see its agendas."));
       } else if (!selected.length) {
         agendaList.append(el("p", { class: "muted agenda-empty" },
-          force ? "No agendas selected yet. Search to add some." : "Select a force to see its agendas."));
+          force ? "No agendas available for this force." : "Select a force to see its agendas."));
       }
     };
     forceSel.addEventListener("change", drawAgendas);

@@ -34,13 +34,27 @@ export async function loadUserData() {
   if (mine.length) {
     state.me = mine[0];
   } else {
-    // first sign-in: create the player record linked to this account
-    const created = await db.insert("players", {
-      name: user.email?.split("@")[0] ?? "New Player",
-      supabase_user_id: user.id,
-      is_organizer: false,
-    });
-    state.me = created[0];
+    // TEMPORARY: claim a player row the leader added before this account
+    // existed (matched by contact email or name), otherwise create one.
+    // Remove this matching block once every player is assigned to their
+    // account; the create_player_trigger.sql trigger is the permanent path.
+    const email = user.email ?? "";
+    const local = email.split("@")[0].toLowerCase();
+    const unlinked = (await db.select("players"))
+      .filter((p) => !p.supabase_user_id
+        && ((p.contact ?? "").trim().toLowerCase() === email.toLowerCase()
+          || (p.name ?? "").trim().toLowerCase() === local));
+    if (unlinked.length) {
+      await db.update("players", { supabase_user_id: user.id }, { id: unlinked[0].id });
+      state.me = { ...unlinked[0], supabase_user_id: user.id };
+    } else {
+      const created = await db.insert("players", {
+        name: user.email?.split("@")[0] ?? "New Player",
+        supabase_user_id: user.id,
+        is_organizer: false,
+      });
+      state.me = created[0];
+    }
   }
   state.isOrganizer = !!state.me.is_organizer;
   state.members = await db.select("campaign_members", { eq: { player_id: state.me.id } });
