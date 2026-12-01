@@ -246,11 +246,9 @@ async function tauBlock(content, tracker, canEdit, force) {
       planetHead,
       planets.length
         ? planetTable
-        : el("p", { class: "muted" }, "No planets in this system yet."),
-      canEdit && coreTaken
-        ? el("div", { class: "btn-row" },
-            el("button", { class: "btn btn-sm btn-primary", onclick: () => openSupplyModal(planets, s, tracker, force) }, "Set Up Supply Lines"))
-        : null);
+        : el("p", { class: "muted" }, "No planets in this system yet."));
+    if (canEdit && coreTaken) body.append(el("div", { class: "btn-row" },
+      el("button", { class: "btn btn-sm btn-primary", onclick: () => openSupplyModal(planets, s, tracker, force) }, "Set Up Supply Lines")));
 
     systemsBlock.append(row, body);
   }
