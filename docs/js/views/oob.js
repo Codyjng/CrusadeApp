@@ -298,7 +298,8 @@ export async function render(content) {
         unitMenu.hidden = !unitMenu.hidden;
         openSplitMenu = unitMenu.hidden ? null : unitMenu;
       },
-    }, "▾"));
+    }, "▾"),
+    unitMenu);
   const headActions = el("div", { class: "unit-head-actions" }, viewToggle, newUnitSplit);
   const grid = el("div", { class: "unit-grid" });
   let togglePlaced = false;

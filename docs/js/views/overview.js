@@ -298,15 +298,15 @@ const MONSTER_HUNTERS = [
 ];
 const STRIDING_BEHEMOTHS = [
   ["Start", "Thunderous Blows", "Each time a model in this unit destroys an enemy unit, subtract 2 from that unit's Out of Action test for this battle."],
-  ["Fork 1", "Unstoppable Advance", "Models can move horizontally through models and terrain features on any move, and take no Desperate Escape test when Falling Back through them."],
-  ["Fork 1", "Massive Stomp", "Before fighting, the unit can stomp: pick one enemy unit (not MONSTER or VEHICLE) within Engagement Range and roll a D6 - 2-5 deals D3 mortal wounds, a 6 deals 3."],
-  ["Step", "Monstrous Presence (Aura)", "Enemy units within Engagement Range suffer -1 Leadership, and cannot use the Insane Bravery stratagem when they take a Battle-shock test."],
-  ["Fork 2", "Predatory Senses", "Re-roll Hit rolls of 1 for this unit's ranged attacks."],
-  ["Fork 2", "Shocking Celerity", "This unit has the Fights First ability."],
-  ["Fork 3", "Indomitable Stature", "Ranged attacks with Strength greater than this unit's Toughness suffer -1 to their Wound rolls."],
-  ["Fork 3", "Prey Taker", "Add 1 to Advance and Charge rolls made for this unit."],
-  ["Fork 4", "Sweeping Blow", "This unit's melee attacks deal 1 mortal wound on a Critical Wound, in addition to normal damage."],
-  ["Fork 4", "Gargantuan Rage", "This unit's melee weapons have the SUSTAINED HITS 1 ability."],
+  ["Path 1", "Monstrous Presence (Aura)", "Enemy units within Engagement Range suffer -1 Leadership, and cannot use the Insane Bravery stratagem when they take a Battle-shock test."],
+  ["Fork 1A", "Unstoppable Advance", "Models can move horizontally through models and terrain features on any move, and take no Desperate Escape test when Falling Back through them."],
+  ["Fork 1B", "Massive Stomp", "Before fighting, the unit can stomp: pick one enemy unit (not MONSTER or VEHICLE) within Engagement Range and roll a D6 - 2-5 deals D3 mortal wounds, a 6 deals 3."],
+  ["Path 2", "Indomitable Stature", "Ranged attacks with Strength greater than this unit's Toughness suffer -1 to their Wound rolls."],
+  ["Fork 2A", "Predatory Senses", "Re-roll Hit rolls of 1 for this unit's ranged attacks."],
+  ["Fork 2B", "Sweeping Blow", "This unit's melee attacks deal 1 mortal wound on a Critical Wound, in addition to normal damage."],
+  ["Path 3", "Prey Taker", "Add 1 to Advance and Charge rolls made for this unit."],
+  ["Fork 3A", "Shocking Celerity", "This unit has the Fights First ability."],
+  ["Fork 3B", "Gargantuan Rage", "This unit's melee weapons have the SUSTAINED HITS 1 ability."],
 ];
 function pathTable(rows) {
   return el("div", { class: "table-wrap" }, el("table", { class: "table" },
