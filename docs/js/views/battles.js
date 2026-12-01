@@ -128,6 +128,5 @@ function battleRow(b, parts) {
                p.result ?? ""].filter(Boolean).join(" · ") || "—")),
         ];
       })),
-    winner ? el("span", { class: "tag tag-won" }, `${forceById[winner.force_id]?.name ?? "?"} won`) : null,
-    el("span", { class: "tag tag-queued" }, `${played.length}/${parts.length} played`));
+    winner ? el("span", { class: "tag tag-won" }, `${forceById[winner.force_id]?.name ?? "?"} won`) : null);
 }
