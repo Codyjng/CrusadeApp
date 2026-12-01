@@ -5,6 +5,7 @@ import { state, selectCampaign } from "../app.js";
 import { openBattleModal } from "./battle-modal.js";
 import { openUnitModal } from "./unit-modal.js";
 import { openCopyUnits } from "./copy-units.js";
+import { ensureFactionTracking, loadCurrencies } from "./faction-setup.js";
 
 // Units section view: "cards" or "list", remembered per browser
 let unitView = "cards";
@@ -288,12 +289,28 @@ export async function render(content) {
     statCard(`${crusadePoints}`, "Crusade points"),
     statCard(`${battlesWon} / ${battlesPlayed}`, "Battles won / played")));
 
-  // faction objectives: only when this faction has crusade tracking
-  if (goalTrackers.length) {
-    let currencies = [];
-    try {
-      currencies = await db.select("goal_currencies", { eq: { tracker_id: goalTrackers[0].id }, order: "name" });
-    } catch {}
+  // faction objectives: currency cards with -/+ steppers, usable by every
+  // role (the update policy is open to all authenticated users). The tracker
+  // and its currency rows are created automatically the first time a force
+  // whose faction has catalog currencies is loaded (owner or leader).
+  let tracker = goalTrackers[0];
+  let currencies = [];
+  try {
+    if (!tracker && (state.isLeader || force.player_id === state.me.id))
+      tracker = await ensureFactionTracking(force, faction?.name);
+    if (tracker) currencies = await loadCurrencies(tracker, force.faction_id);
+  } catch {}
+  if (tracker || currencies.length) {
+    const valEls = new Map();
+    const bump = async (c, delta) => {
+      const next = Math.round(+c.value ?? 0) + delta;
+      try {
+        await db.update("goal_currencies", { value: next }, { id: c.id });
+        c.value = next;
+        const val = valEls.get(c.id);
+        if (val) val.textContent = String(next);
+      } catch (e) { toast(e.message ?? "Could not save", "error"); }
+    };
     content.append(el("section", { class: "faction-obj" },
       el("div", { class: "faction-obj-head" },
         el("h2", { class: "section-title" }, "Faction objectives"),
@@ -303,9 +320,25 @@ export async function render(content) {
         }, "Open faction page")),
       currencies.length
         ? el("div", { class: "stat-cards" },
-            ...currencies.map((c) => statCard(String(c.value ?? 0), c.name ?? "Objective")))
+            ...currencies.map((c) => {
+              const val = el("span", { class: "stat-num" }, String(c.value ?? 0));
+              valEls.set(c.id, val);
+              return el("div", { class: "stat-card currency-card" },
+                el("button", {
+                  class: "step-btn", type: "button",
+                  "aria-label": `Decrease ${c.name}`,
+                  onclick: () => bump(c, -1),
+                }, "−"),
+                val,
+                el("button", {
+                  class: "step-btn", type: "button",
+                  "aria-label": `Increase ${c.name}`,
+                  onclick: () => bump(c, 1),
+                }, "+"),
+                el("span", { class: "stat-label" }, c.name ?? "Objective"));
+            }))
         : el("p", { class: "muted" },
-            "This faction tracks special crusade objectives. Open the faction page to set them up.")));
+            "This faction tracks special crusade objectives. Open the faction page to see them.")));
   }
 
   const roleOrder = ["Character", "Battleline", "Troops", "Elite", "Fast Attack", "Heavy Support", "Units"];
@@ -562,8 +595,20 @@ export async function openForceModal(force = null) {
             description: desc.value.trim() || null,
           };
           try {
-            if (force) await db.update("forces", row, { id: force.id });
-            else await db.insert("forces", { ...row, campaign_id: state.campaignId, player_id: state.me.id });
+            if (force) {
+              await db.update("forces", row, { id: force.id });
+              // faction may have changed: backfill its catalog currencies
+              try {
+                await ensureFactionTracking({ ...force, ...row },
+                  factions.find((f) => f.id === row.faction_id)?.name);
+              } catch {}
+            } else {
+              const created = await db.insert("forces", { ...row, campaign_id: state.campaignId, player_id: state.me.id });
+              try {
+                await ensureFactionTracking(created[0],
+                  factions.find((f) => f.id === row.faction_id)?.name);
+              } catch {}
+            }
             closeModal();
             render(document.querySelector(".view"));
           } catch (e) { err.textContent = e.message; err.hidden = false; }

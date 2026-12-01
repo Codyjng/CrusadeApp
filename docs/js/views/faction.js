@@ -4,6 +4,7 @@
 import { db } from "../db.js";
 import { el, openModal, closeModal, toast, confirmDelete } from "../ui.js";
 import { state } from "../app.js";
+import { ensureFactionTracking, loadCurrencies } from "./faction-setup.js";
 
 export async function render(content, forceId) {
   if (!state.campaignId) {
@@ -18,10 +19,13 @@ export async function render(content, forceId) {
   }
   const factions = await db.select("factions");
   const faction = factions.find((f) => f.id === force.faction_id);
-  const trackers = await db.select("faction_goal_trackers", { eq: { force_id: forceId } });
-  const tracker = trackers[0];
-  // the RLS policies enforce owner-or-leader writes; this only hides buttons
   const canEdit = state.isLeader || force.player_id === state.me.id;
+  let tracker = (await db.select("faction_goal_trackers", { eq: { force_id: forceId } }))[0];
+  // catch-up: a force whose faction has catalog currencies gets its tracker
+  // and currency rows automatically (owner or leader can create them)
+  if (!tracker && canEdit) {
+    try { tracker = await ensureFactionTracking(force, faction?.name); } catch {}
+  }
 
   content.append(el("div", { class: "force-bar" },
     el("div", {},
@@ -59,17 +63,21 @@ export async function render(content, forceId) {
     return;
   }
 
-  // T'au run the system war instead of generic objectives and currencies
+  // T'au run the system war instead of generic objectives and currencies.
+  // Factions with catalog currencies get a base page: just the currency
+  // table, no generic objectives section.
+  const catalog = await db.select("faction_currencies", { eq: { faction_id: force.faction_id } });
+  const hasCurrencies = catalog.length > 0;
   if (normName(faction?.name) !== "t'au empire") {
-    await currenciesBlock(content, tracker, canEdit);
-    await objectivesBlock(content, tracker, canEdit);
+    await currenciesBlock(content, tracker);
+    if (!hasCurrencies) await objectivesBlock(content, tracker, canEdit);
   }
-  await factionBlock(content, force, faction, tracker, canEdit);
+  await factionBlock(content, force, faction, tracker, canEdit, hasCurrencies);
 }
 
 // ------------------------------------------------------- goal currencies
-async function currenciesBlock(content, tracker, canEdit) {
-  const rows = await db.select("goal_currencies", { eq: { tracker_id: tracker.id }, order: "name" });
+async function currenciesBlock(content, tracker) {
+  const rows = await loadCurrencies(tracker, tracker.faction_id);
   content.append(el("section", { class: "manage-block" },
     el("h2", { class: "section-title" }, "Goal currencies"),
     rows.length
@@ -78,18 +86,17 @@ async function currenciesBlock(content, tracker, canEdit) {
             el("th", {}, "Currency"), el("th", {}, "Value"), el("th", {}, "Notes"))),
           el("tbody", {}, ...rows.map((c) => el("tr", {},
             el("td", { class: "td-lead" }, c.name),
-            el("td", {}, canEdit
-              ? el("input", {
-                  class: "input input-sm", type: "number", "aria-label": `${c.name} value`,
-                  value: c.value ?? 0,
-                  onchange: async (e) => {
-                    try {
-                      await db.update("goal_currencies", { value: +e.target.value || 0 }, { id: c.id });
-                      toast("Saved", "ok");
-                    } catch (err) { toast(err.message ?? "Could not save", "error"); }
-                  },
-                })
-              : String(c.value ?? 0)),
+            el("td", {},
+              el("input", {
+                class: "input input-sm", type: "number", "aria-label": `${c.name} value`,
+                value: c.value ?? 0,
+                onchange: async (e) => {
+                  try {
+                    await db.update("goal_currencies", { value: +e.target.value || 0 }, { id: c.id });
+                    toast("Saved", "ok");
+                  } catch (err) { toast(err.message ?? "Could not save", "error"); }
+                },
+              })),
             el("td", {}, c.notes ?? ""))))))
       : el("p", { class: "muted" }, "No goal currencies tracked yet.")));
 }
@@ -99,7 +106,7 @@ async function currenciesBlock(content, tracker, canEdit) {
 // matching is done on a normalized name, never on the raw string.
 const normName = (s) => (s ?? "").replace(/[\u2018\u2019]/g, "'").trim().toLowerCase();
 
-async function factionBlock(content, force, faction, tracker, canEdit) {
+async function factionBlock(content, force, faction, tracker, canEdit, hasCurrencies) {
   const name = normName(faction?.name);
   if (name === "t'au empire") await tauBlock(content, tracker, canEdit, force);
   else if (name === "tyranids") await tyranidBlock(content, tracker, canEdit);
@@ -107,7 +114,9 @@ async function factionBlock(content, force, faction, tracker, canEdit) {
   else if (name === "adeptus custodes") await custodesBlock(content, tracker, canEdit);
   else if (name === "astra militarum") await amBlock(content, force, canEdit);
   else content.append(el("p", { class: "muted" },
-    "This faction has no special crusade tracking yet, only its objectives and goal currencies above."));
+    hasCurrencies
+      ? "This faction has no special crusade tracking yet, only its goal currencies above."
+      : "This faction has no special crusade tracking yet, only its objectives and goal currencies above."));
 }
 
 // ---------------------------------------------- generic objectives (any faction)

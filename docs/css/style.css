@@ -358,6 +358,18 @@ td .tag { margin-left: 5px; }
 .stat-card.stat-clickable:hover { border-color: var(--brass-dim); }
 .stat-card.stat-clickable:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 .stat-hint { font-size: 11px; color: var(--brass-dim); text-decoration: underline; }
+/* faction currency cards with -/+ steppers */
+.currency-card { flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
+.currency-card .stat-label { flex-basis: 100%; order: 1; }
+.currency-card .stat-num { min-width: 2ch; text-align: center; }
+.step-btn {
+  width: 26px; height: 26px; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--iron-2); border: 1px solid var(--line-soft); border-radius: var(--radius);
+  color: var(--bone); font-size: 15px; line-height: 1; cursor: pointer; padding: 0;
+}
+.step-btn:hover { border-color: var(--brass-dim); }
+.step-btn:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 .rp-balance { margin: 0 0 4px; }
 .rp-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .rp-list li { display: flex; flex-direction: column; gap: 1px; }
@@ -810,10 +822,11 @@ td .tag { margin-left: 5px; }
 .team-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 8px; }
 .team-body[hidden] { display: none; }
 .team-sub {
-  margin: 4px 0 0; font-size: 12px; font-weight: 600;
-  letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+  margin: 4px 0 0; font-size: 12.5px; font-weight: 600;
+  letter-spacing: .05em; text-transform: uppercase; color: var(--brass);
+  padding-bottom: 5px; border-bottom: 1px solid var(--line);
 }
-.team-blessings { border-bottom: 1px dashed var(--line-soft); padding-bottom: 8px; }
+.team-blessings { padding-bottom: 4px; }
 .team-card .part-rows { display: flex; flex-direction: column; gap: 10px; }
 
 /* ---- Leader force review ---- */
