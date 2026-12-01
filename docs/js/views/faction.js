@@ -180,12 +180,14 @@ async function tauBlock(content, tracker, canEdit, force) {
     const conqueredCount = planets.filter(done).length;
     const coreTaken = planets.some((p) => p.is_core_world && done(p));
     const sTemp = temperaments.find((t) => t.id === s.temperament_id);
-    const body = el("div", { class: "tau-system-body", hidden: true });
+    // the active system starts expanded, the rest start collapsed
+    const open = !!s.is_active;
+    const body = el("div", { class: "tau-system-body", hidden: !open });
 
     const coreLocked = (p) => p.is_core_world && !planets.filter((q) => q.id !== p.id).every(done);
 
     // collapsible row: caret + name + temperament + progress, Edit beside it
-    const caret = el("span", { class: "tau-caret" }, "▸");
+    const caret = el("span", { class: "tau-caret" }, open ? "▾" : "▸");
     const row = el("div", { class: "tau-system-row" },
       el("button", {
         class: "tau-system-head",
