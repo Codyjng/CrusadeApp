@@ -316,13 +316,22 @@ def build_rows(export_dir, leader_name):
         "notes": txt(r["effect"]),
     } for r in requisitions]
 
+    # agendas filed under the "None" faction in Notion are crusade-wide:
+    # store them with faction_id = null so every force sees them
+    faction_name_by_pid = {norm(f["notion_page_id"]): f["faction_name"].strip().lower() for f in factions}
+    def agenda_faction(s):
+        pid = first_id(s)
+        if pid and faction_name_by_pid.get(norm(pid)) == "none":
+            return None
+        return uid(pid)
+
     d["agendas"] = [{
         "id": uid(a["notion_page_id"]),
         "name": a["agenda_name"].strip(),
         "type": txt(a["type"]),
         "description": txt(a["description"]),
         "scoring": txt(a["scoring"]),
-        "faction_id": uid(first_id(a["faction_ids"])),
+        "faction_id": agenda_faction(a["faction_ids"]),
     } for a in agendas]
 
     # ---- battles + participants --------------------------------------

@@ -4,6 +4,24 @@ import { db } from "../db.js";
 import { el, openModal, closeModal, toast, fmtDate } from "../ui.js";
 import { state } from "../app.js";
 
+const TRASH_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
+
+// Lightweight popup layered on top of the battle modal. openModal would wipe
+// the unsaved battle form, so secondary popups use this instead.
+function overlayModal(title, bodyNode) {
+  const overlay = el("div", {
+    class: "overlay-backdrop",
+    onclick: (e) => { if (e.target === overlay) overlay.remove(); },
+  },
+    el("div", { class: "modal-box" },
+      el("div", { class: "modal-head" },
+        el("h2", {}, title),
+        el("button", { class: "icon-btn", "aria-label": "Close", onclick: () => overlay.remove() }, "✕")),
+      el("div", { class: "modal-body" }, bodyNode)));
+  document.body.append(overlay);
+  return overlay;
+}
+
 const SIZES = ["Incursion", "Strike Force", "Onslaught"];
 const RESULTS = ["win", "loss", "draw"];
 
@@ -49,36 +67,69 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
       ...RESULTS.map((r) => el("option", { value: r, selected: r === part?.result },
         r[0].toUpperCase() + r.slice(1))));
     const vp = el("input", { class: "input input-sm", type: "number", value: part?.score_points ?? "" });
-    const agendaChecks = agendas.map((a) => {
-      const on = part && existingAgendas.some((ea) => ea.participant_id === part.id && ea.agenda_id === a.id);
-      return { id: a.id, name: a.name, faction_id: a.faction_id, checked: on, node: el("input", { type: "checkbox", checked: on }) };
-    });
-    // searchable agenda picker under the participant row: only the selected
-    // force's faction agendas plus the general (faction-less) crusade agendas
+    const agendaChecks = agendas.map((a) => ({
+      id: a.id, name: a.name, faction_id: a.faction_id,
+      type: a.type, description: a.description, scoring: a.scoring,
+      checked: !!(part && existingAgendas.some((ea) => ea.participant_id === part.id && ea.agenda_id === a.id)),
+    }));
+    // searchable agenda picker under the participant row: search results toggle
+    // selection (the force's faction agendas plus the general crusade ones),
+    // and only the selected agendas stay listed, each with an info link
     const agendaSearch = el("input", {
-      class: "input input-sm agenda-search", type: "search",
+      class: "input agenda-search", type: "search",
       placeholder: "Search agendas…",
       oninput: () => drawAgendas(),
     });
     const agendaList = el("div", { class: "agenda-list" });
+    const showAgendaInfo = (a) => overlayModal(a.name, el("div", { class: "agenda-info" },
+      a.type ? el("p", { class: "agenda-info-type" }, a.type) : null,
+      a.description ? el("p", {}, a.description) : null,
+      a.scoring ? el("div", { class: "agenda-info-scoring" },
+        el("strong", {}, "Scoring"), el("p", {}, a.scoring)) : null));
+    const agendaRow = (a, selected) => el("div", { class: `agenda-row${selected ? " is-selected" : ""}` },
+      el("button", {
+        class: "agenda-row-name", type: "button",
+        title: selected ? "Click to remove" : "Click to add",
+        onclick: () => { a.checked = !a.checked; drawAgendas(); },
+      }, selected ? "✓ " : "+ ", a.name),
+      el("button", {
+        class: "btn-link agenda-info-link", type: "button",
+        onclick: () => showAgendaInfo(a),
+      }, "info"));
     const drawAgendas = () => {
       const force = forces.find((f) => f.id === forceSel.value);
       const q = agendaSearch.value.trim().toLowerCase();
-      const shown = agendaChecks.filter((c) =>
-        (!c.faction_id || c.faction_id === force?.faction_id)
-        && (!q || c.name.toLowerCase().includes(q)));
       agendaList.innerHTML = "";
-      agendaList.append(...shown.map((c) => el("label", { class: "check" }, c.node, c.name)));
-      if (!shown.length)
+      const selected = agendaChecks.filter((c) => c.checked);
+      agendaList.append(...selected.map((c) => agendaRow(c, true)));
+      if (q) {
+        const shown = agendaChecks.filter((c) => !c.checked
+          && (!c.faction_id || c.faction_id === force?.faction_id)
+          && c.name.toLowerCase().includes(q));
+        if (shown.length)
+          agendaList.append(el("div", { class: "agenda-results-label" }, "Search results"));
+        agendaList.append(...shown.map((c) => agendaRow(c, false)));
+        if (!shown.length && !selected.length)
+          agendaList.append(el("p", { class: "muted agenda-empty" },
+            force ? "No matching agendas for this force." : "Select a force to see its agendas."));
+      } else if (!selected.length) {
         agendaList.append(el("p", { class: "muted agenda-empty" },
-          force ? "No matching agendas for this force." : "Select a force to see its agendas."));
+          force ? "No agendas selected yet. Search to add some." : "Select a force to see its agendas."));
+      }
     };
     forceSel.addEventListener("change", drawAgendas);
     drawAgendas();
     const removeBtn = el("button", {
       class: "icon-btn", type: "button", "aria-label": "Remove participant",
-      onclick: () => rowEl.remove(),
-    }, "✕");
+      onclick: () => {
+        const ov = overlayModal("Remove participant", el("div", {},
+          el("p", {}, "Are you sure you want to delete this participant?"),
+          el("div", { class: "btn-row" },
+            el("button", { class: "btn", onclick: () => ov.remove() }, "Cancel"),
+            el("button", { class: "btn btn-danger", onclick: () => { ov.remove(); rowEl.remove(); } }, "Delete"))));
+      },
+    });
+    removeBtn.innerHTML = TRASH_ICON;
     const rowEl = el("div", { class: "part-row" },
       el("div", { class: "part-main" }, forceSel, resultSel, vp,
         (!battleId || isLeaderMode) ? removeBtn : null),
@@ -120,7 +171,7 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
         force_id: r.forceSel.value,
         result: r.resultSel.value || null,
         score_points: r.vp.value === "" ? null : +r.vp.value,
-        agendaIds: r.agendaChecks.filter((c) => c.node.checked).map((c) => c.id),
+        agendaIds: r.agendaChecks.filter((c) => c.checked).map((c) => c.id),
         existing: r.existing,
       }))
       .filter((p) => p.force_id);
