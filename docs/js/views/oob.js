@@ -39,8 +39,46 @@ export async function render(content) {
     eq: { campaign_id: state.campaignId, player_id: state.me.id }, order: "name",
   });
   const myForceIds = myForces.map((f) => f.id);
-  // leaders can load another player's force via "Review forces"
+  // leaders can load another player's force via the Leader tools selector
   const reviewing = state.reviewing?.campaignId === state.campaignId ? state.reviewing : null;
+
+  // Leader tools: collapsible leader-only section at the top of the page;
+  // more order-of-battle management tools can live here later
+  if (state.isLeader) {
+    const [allForces, allPlayers, allFactions] = await Promise.all([
+      db.select("forces", { eq: { campaign_id: state.campaignId }, order: "name" }),
+      db.select("players", { order: "name" }),
+      db.select("factions", { order: "name" }),
+    ]);
+    const playerById = Object.fromEntries(allPlayers.map((p) => [p.id, p]));
+    const factionById = Object.fromEntries(allFactions.map((f) => [f.id, f]));
+    const caret = el("span", { class: "tau-caret" }, "▸");
+    const toolsBody = el("div", { class: "leader-tools-body", hidden: true },
+      el("p", { class: "muted" },
+        "Pick an order of battle to open it. You can review and edit everything as usual; use Back to my forces to return to your own."),
+      el("select", {
+        class: "select",
+        "aria-label": "Review an order of battle",
+        onchange: (e) => {
+          const f = allForces.find((x) => x.id === e.target.value);
+          if (!f) return;
+          state.reviewing = {
+            forceId: f.id, campaignId: state.campaignId, forceName: f.name,
+            playerName: playerById[f.player_id]?.name ?? "Unknown player",
+          };
+          window.dispatchEvent(new HashChangeEvent("hashchange"));
+        },
+      },
+        el("option", { value: "" }, "Review an order of battle…"),
+        ...allForces.map((f) => el("option", { value: f.id },
+          `${f.name} — ${playerById[f.player_id]?.name ?? "Unknown player"} · ${factionById[f.faction_id]?.name ?? "No faction"}`))));
+    content.append(el("section", { class: "manage-block leader-tools" },
+      el("button", {
+        class: "leader-tools-head",
+        onclick: () => { toolsBody.hidden = !toolsBody.hidden; caret.textContent = toolsBody.hidden ? "▸" : "▾"; },
+      }, caret, el("span", { class: "leader-tools-title" }, "Leader tools")),
+      toolsBody));
+  }
 
   // queue: battles where one of my forces participates but has no result yet
   let queue = [];

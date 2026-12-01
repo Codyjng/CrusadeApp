@@ -931,3 +931,58 @@ th.sort-desc::after { content: "▼"; }
   min-width: 26px;
   text-align: center;
 }
+
+/* T'au system war: one collapsible row per system */
+.tau-system-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  margin-bottom: 8px;
+}
+.tau-system-head {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--bone-dim);
+  font: inherit;
+  text-align: left;
+}
+.tau-caret { width: 14px; color: var(--brass-dim); }
+.tau-system-name { font-weight: 600; color: var(--bone); }
+.tau-system-temp { color: var(--muted); font-size: 13px; }
+.tau-system-progress {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.tau-system-body {
+  padding: 4px 12px 10px 24px;
+  margin: -4px 0 10px;
+}
+
+/* Leader tools: collapsible leader-only section on the Order of Battle page */
+.leader-tools-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--bone);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+}
+.leader-tools-body { margin-top: 10px; }
+.leader-tools-body .select { max-width: 460px; }

@@ -128,40 +128,6 @@ export function navigate(hash) {
   location.hash = hash;
 }
 
-// Leader: review another player's Order of Battle. Picking a force loads it
-// on the Order of Battle page under a review banner until they go back.
-async function openReviewForcesModal() {
-  const [forces, players, factions] = await Promise.all([
-    db.select("forces", { eq: { campaign_id: state.campaignId }, order: "name" }),
-    db.select("players", { order: "name" }),
-    db.select("factions", { order: "name" }),
-  ]);
-  const playerById = Object.fromEntries(players.map((p) => [p.id, p]));
-  const factionById = Object.fromEntries(factions.map((f) => [f.id, f]));
-  openModal("Review forces", el("div", {},
-    el("p", { class: "muted" },
-      "Pick a force to open its Order of Battle. You can review and edit everything as usual; use Back to my forces to return to your own."),
-    el("div", { class: "review-list" },
-      forces.length
-        ? forces.map((f) => el("button", {
-            class: "review-row",
-            onclick: () => {
-              state.reviewing = {
-                forceId: f.id, campaignId: state.campaignId,
-                forceName: f.name,
-                playerName: playerById[f.player_id]?.name ?? "Unknown player",
-              };
-              closeModal();
-              navigate("#/oob");
-              render();
-            },
-          },
-            el("span", { class: "review-name" }, f.name),
-            el("span", { class: "review-meta" },
-              `${playerById[f.player_id]?.name ?? "Unknown player"} · ${factionById[f.faction_id]?.name ?? "No faction"}`)))
-        : el("p", { class: "muted" }, "No forces in this crusade yet."))));
-}
-
 // Alliances enrolled in the selected crusade (alliances are global rows,
 // joined to campaigns through campaign_alliances).
 export async function loadAlliances() {
@@ -224,13 +190,7 @@ async function render() {
     },
       ...state.campaigns.map((c) =>
         el("option", { value: c.id, selected: c.id === state.campaignId }, c.name)),
-      state.campaigns.length === 0 ? el("option", {}, "No crusades yet") : null),
-    state.isLeader
-      ? el("button", {
-          class: "btn btn-sm btn-ghost",
-          onclick: () => openReviewForcesModal(),
-        }, "Review forces")
-      : null);
+      state.campaigns.length === 0 ? el("option", {}, "No crusades yet") : null));
   main.append(bar);
   const content = el("div", { class: "view" });
   main.append(content);
