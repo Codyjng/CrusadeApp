@@ -1,7 +1,7 @@
 // Manage tab: crusade settings for the leader — phases, members and
 // alliances. Players only see a read-only note.
 import { db } from "../db.js";
-import { el, openModal, closeModal, toast } from "../ui.js";
+import { el, openModal, closeModal, toast, confirmDelete } from "../ui.js";
 import { state, loadAlliances } from "../app.js";
 
 export async function render(content) {
@@ -198,6 +198,7 @@ function openMemberModal(members, players, member = null) {
         class: "btn btn-danger",
         onclick: async () => {
           try {
+            if (!(await confirmDelete("Remove this player from the crusade?"))) return;
             await db.remove("campaign_members", { campaign_id: state.campaignId, player_id: member.player_id });
             closeModal(); toast("Player removed", "ok");
             window.dispatchEvent(new HashChangeEvent("hashchange"));

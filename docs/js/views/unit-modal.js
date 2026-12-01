@@ -1,7 +1,7 @@
 // Unit create/edit with crusade rules enforced: XP cap, honor and
 // scar limits, out-of-action tracking.
 import { db } from "../db.js";
-import { el, openModal, closeModal, toast } from "../ui.js";
+import { el, openModal, closeModal, toast, confirmDelete } from "../ui.js";
 import { LIMITS } from "../config.js";
 import { state } from "../app.js";
 import { rankName } from "./oob.js";
@@ -213,7 +213,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     el("div", { class: "btn-row" },
       unit ? el("button", {
         class: "btn btn-danger", onclick: async () => {
-          if (!confirm("Delete this unit permanently? Its honors, scars and battle record are removed with it, and this can't be undone.")) return;
+          if (!(await confirmDelete("Delete this unit permanently? Its honors, scars and battle record are removed with it."))) return;
           try { await db.remove("units", { id: unit.id }); closeModal(); toast("Unit deleted", "ok"); rerender(); }
           catch (e) { err.textContent = e.message; err.hidden = false; }
         },

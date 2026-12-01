@@ -1,7 +1,7 @@
 // Crusade Overview: story, standings, and the crusade's shared resources
 // (blessings, requisitions, and the special mechanics of this crusade type).
 import { db } from "../db.js";
-import { el, openModal, closeModal, toast } from "../ui.js";
+import { el, openModal, closeModal, toast, confirmDelete } from "../ui.js";
 import { state } from "../app.js";
 import * as story from "./story.js";
 import * as standings from "./standings.js";
@@ -113,7 +113,7 @@ function openBlessingModal(blessing) {
     el("div", { class: "btn-row" },
       blessing ? el("button", {
         class: "btn btn-danger", onclick: async () => {
-          if (!confirm("Delete this blessing? Battles that picked it keep their record, but it can no longer be chosen.")) return;
+          if (!(await confirmDelete("Delete this blessing? Battles that picked it keep their record, but it can no longer be chosen."))) return;
           try { await db.remove("blessings", { id: blessing.id }); closeModal(); toast("Blessing deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
           catch (e) { err.textContent = e.message; err.hidden = false; }
         },
@@ -214,7 +214,7 @@ function openRequisitionModal(req) {
     el("div", { class: "btn-row" },
       req ? el("button", {
         class: "btn btn-danger", onclick: async () => {
-          if (!confirm("Delete this requisition? Spends already recorded keep their record, but it can no longer be chosen.")) return;
+          if (!(await confirmDelete("Delete this requisition? Spends already recorded keep their record, but it can no longer be chosen."))) return;
           try { await db.remove("requisitions", { id: req.id }); closeModal(); toast("Requisition deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
           catch (e) { err.textContent = e.message; err.hidden = false; }
         },
@@ -362,7 +362,7 @@ function openResourceModal(crusadeType, row) {
     el("div", { class: "btn-row" },
       row ? el("button", {
         class: "btn btn-danger", onclick: async () => {
-          if (!confirm("Delete this row?")) return;
+          if (!(await confirmDelete("Delete this row?"))) return;
           try { await db.remove("resource_rows", { id: row.id }); closeModal(); toast("Row deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
           catch (e) { err.textContent = e.message; err.hidden = false; }
         },

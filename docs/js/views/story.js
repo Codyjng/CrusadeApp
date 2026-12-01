@@ -1,7 +1,7 @@
 // Story tab: campaign narrative sections. Everyone reads what is revealed;
 // the crusade leader writes, uploads images and controls reveals.
 import { db } from "../db.js";
-import { el, openModal, closeModal, toast, fmtDate } from "../ui.js";
+import { el, openModal, closeModal, toast, fmtDate, confirmDelete } from "../ui.js";
 import { state } from "../app.js";
 import { STORY_BUCKET, isDemo } from "../config.js";
 
@@ -208,6 +208,7 @@ function openSectionModal(section, sections) {
       section ? el("button", {
         class: "btn btn-danger",
         onclick: async () => {
+          if (!(await confirmDelete("Delete this story section?"))) return;
           try {
             await db.remove("story_sections", { id: section.id });
             closeModal(); toast("Section deleted", "ok");

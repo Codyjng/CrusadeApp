@@ -2,7 +2,7 @@
 // from the "Faction objectives" section on the Order of Battle page.
 // Plain tables first; graphics can come later.
 import { db } from "../db.js";
-import { el, openModal, closeModal, toast } from "../ui.js";
+import { el, openModal, closeModal, toast, confirmDelete } from "../ui.js";
 import { state } from "../app.js";
 
 export async function render(content, forceId) {
@@ -370,7 +370,7 @@ function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
     el("div", { class: "btn-row" },
       planet ? el("button", {
         class: "btn btn-danger", onclick: async () => {
-          if (!confirm("Delete this planet?")) return;
+          if (!(await confirmDelete("Delete this planet?"))) return;
           try { await db.remove("tau_planets", { id: planet.id }); closeModal(); toast("Planet deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
           catch (e) { err.textContent = e.message; err.hidden = false; }
         },
@@ -658,7 +658,7 @@ function openWorldModal(world, tracker) {
     el("div", { class: "btn-row" },
       world ? el("button", {
         class: "btn btn-danger", onclick: async () => {
-          if (!confirm("Delete this world?")) return;
+          if (!(await confirmDelete("Delete this world?"))) return;
           try { await db.remove("tyranid_worlds", { id: world.id }); closeModal(); toast("World deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
           catch (e) { err.textContent = e.message; err.hidden = false; }
         },
@@ -739,7 +739,7 @@ function openBonusModal(bonus, tracker) {
     el("div", { class: "btn-row" },
       bonus ? el("button", {
         class: "btn btn-danger", onclick: async () => {
-          if (!confirm("Delete this bonus?")) return;
+          if (!(await confirmDelete("Delete this bonus?"))) return;
           try { await db.remove("necron_system_bonuses", { id: bonus.id }); closeModal(); toast("Bonus deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
           catch (e) { err.textContent = e.message; err.hidden = false; }
         },
@@ -812,7 +812,7 @@ function openEndeavourModal(endeavour, tracker) {
     el("div", { class: "btn-row" },
       endeavour ? el("button", {
         class: "btn btn-danger", onclick: async () => {
-          if (!confirm("Delete this endeavour?")) return;
+          if (!(await confirmDelete("Delete this endeavour?"))) return;
           try { await db.remove("custodes_endeavours", { id: endeavour.id }); closeModal(); toast("Endeavour deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
           catch (e) { err.textContent = e.message; err.hidden = false; }
         },
@@ -900,7 +900,7 @@ function openCommModal(comm, force) {
     el("div", { class: "btn-row" },
       comm ? el("button", {
         class: "btn btn-danger", onclick: async () => {
-          if (!confirm("Delete this commendation?")) return;
+          if (!(await confirmDelete("Delete this commendation?"))) return;
           try { await db.remove("am_commendations", { id: comm.id }); closeModal(); toast("Deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
           catch (e) { err.textContent = e.message; err.hidden = false; }
         },
@@ -938,7 +938,7 @@ function openLogModal(entry, force) {
     el("div", { class: "btn-row" },
       entry ? el("button", {
         class: "btn btn-danger", onclick: async () => {
-          if (!confirm("Delete this entry?")) return;
+          if (!(await confirmDelete("Delete this entry?"))) return;
           try { await db.remove("am_logistics_entries", { id: entry.id }); closeModal(); toast("Deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
           catch (e) { err.textContent = e.message; err.hidden = false; }
         },
@@ -980,7 +980,7 @@ function openObjectiveModal(objective, tracker) {
     el("div", { class: "btn-row" },
       objective ? el("button", {
         class: "btn btn-danger", onclick: async () => {
-          if (!confirm("Delete this objective?")) return;
+          if (!(await confirmDelete("Delete this objective?"))) return;
           try { await db.remove("faction_objectives", { id: objective.id }); closeModal(); toast("Objective deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
           catch (e) { err.textContent = e.message; err.hidden = false; }
         },

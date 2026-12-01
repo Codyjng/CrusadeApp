@@ -64,12 +64,21 @@ export function closeModal() {
   }
 }
 
+// promise-based confirmation for destructive actions; every delete button
+// must route through this so the warning is consistent app-wide
+export function confirmDelete(message) {
+  return new Promise((resolve) => {
+    openModal("Confirm deletion", el("div", {},
+      el("p", {}, message),
+      el("p", { class: "muted" }, "This is permanent and cannot be undone."),
+      el("div", { class: "btn-row" },
+        el("button", { class: "btn", onclick: () => { closeModal(); resolve(false); } }, "Cancel"),
+        el("button", { class: "btn btn-danger", onclick: () => { closeModal(); resolve(true); } }, "Delete"))));
+  });
+}
+
 export function confirmModal(message, onYes) {
-  openModal("Confirm", el("div", {},
-    el("p", {}, message),
-    el("div", { class: "btn-row" },
-      el("button", { class: "btn", onclick: closeModal }, "Cancel"),
-      el("button", { class: "btn btn-danger", onclick: () => { closeModal(); onYes(); } }, "Delete"))));
+  confirmDelete(message).then((ok) => { if (ok) onYes(); });
 }
 
 export function fmtDate(d) {
