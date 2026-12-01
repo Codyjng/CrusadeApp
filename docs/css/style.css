@@ -644,3 +644,17 @@ body.modal-open { overflow: hidden; }
   .grid-2 { grid-template-columns: 1fr; }
   .battle-row-main { min-width: 0; }
 }
+
+/* --------------------------------------------------------- calculated fields */
+.input-readonly {
+  display: flex; align-items: center;
+  min-height: 38px;
+  background: var(--iron-1);
+  color: var(--bone-dim);
+  cursor: default;
+}
+.cp-field { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cp-value { max-width: 90px; justify-content: center; font-weight: 600; color: var(--bone); }
+.cp-breakdown ul { margin: 4px 0 12px; padding-left: 20px; }
+.cp-breakdown li { margin: 2px 0; }
+.cp-total { font-weight: 600; margin: 6px 0 0; }

@@ -172,14 +172,14 @@ export async function render(content) {
 }
 
 // Core-rules XP ranks, derived from XP.
-function rankFor(xp) {
+export function rankFor(xp) {
   if (xp >= 40) return "legendary";
   if (xp >= 30) return "heroic";
   if (xp >= 16) return "veteran";
   if (xp >= 6) return "blooded";
   return "battle-ready";
 }
-function rankName(xp) {
+export function rankName(xp) {
   if (xp >= 40) return "Legendary";
   if (xp >= 30) return "Heroic";
   if (xp >= 16) return "Veteran";
@@ -254,7 +254,7 @@ function unitList(rows, honorLinks, scarLinks, honorById, scarById) {
       el("th", {}, "Points"),
       el("th", {}, "Honors"),
       showScars ? el("th", {}, "Scars") : null,
-      el("th", {}, "Status"))),
+      el("th", {}, "Rank"),)),
     el("tbody", {}, ...rows.map((u) => {
       const hCount = honorLinks.filter((l) => l.unit_id === u.id).length;
       const sCount = scarLinks.filter((l) => l.unit_id === u.id).length;

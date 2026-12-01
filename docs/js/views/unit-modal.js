@@ -4,6 +4,7 @@ import { db } from "../db.js";
 import { el, openModal, closeModal, toast } from "../ui.js";
 import { LIMITS } from "../config.js";
 import { state } from "../app.js";
+import { rankName } from "./oob.js";
 
 export async function openUnitModal({ unit = null, force = null } = {}) {
   const [honors, scars, reqs, myHonors, myScars, myReqs] = await Promise.all([
@@ -39,6 +40,10 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     } else xpWarn.hidden = true;
   };
   xp.addEventListener("input", syncXp); syncXp();
+
+  // rank is derived from XP and updates as XP is typed
+  const rankOut = el("div", { class: "input input-readonly" }, rankName(unit?.xp ?? 0));
+  xp.addEventListener("input", () => { rankOut.textContent = rankName(+xp.value || 0); });
 
   const err = el("p", { class: "form-error", hidden: true });
 
@@ -85,20 +90,57 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     `Core rules allow up to ${LIMITS.MAX_SCARS} battle scars per unit.`, () => updateCp());
   const reqCtl = chipList(reqs, [...myReqs], "requisition_id", "unit_requisitions", 99, "");
 
-  // live crusade-point readout: honor CP − scar CP (titanic units use the
+  // read-only crusade points: honor CP − scar CP (titanic units use the
   // titanic values; honors are +1, relics +2/+3, scars −1, all doubled if titanic)
-  const cpReadout = el("p", { class: "cp-readout" });
-  function updateCp() {
+  const cpValue = el("div", { class: "input input-readonly cp-value" }, "0");
+  const cpField = el("div", { class: "field" },
+    el("span", { class: "field-label" }, "Crusade points (calculated)"),
+    el("div", { class: "cp-field" },
+      cpValue,
+      el("button", {
+        class: "btn btn-sm btn-ghost", type: "button",
+        onclick: () => showCpBreakdown(),
+      }, "How is this calculated?")));
+  function cpParts() {
     const isTitanic = titanic.checked;
-    const honorCp = honorCtl.links.filter((l) => !l._removed)
-      .reduce((n, l) => n + ((isTitanic
-        ? honors.find((h) => h.id === l.honor_id)?.crusade_points_titanic
-        : honors.find((h) => h.id === l.honor_id)?.crusade_points) ?? 0), 0);
-    const scarCp = scarCtl.links.filter((l) => !l._removed)
-      .reduce((n, l) => n + ((isTitanic
-        ? scars.find((s) => s.id === l.scar_id)?.crusade_points_titanic
-        : scars.find((s) => s.id === l.scar_id)?.crusade_points) ?? 0), 0);
-    cpReadout.textContent = `Crusade points: ${honorCp + scarCp} (honors ${honorCp} − scars ${-scarCp}${isTitanic ? ", titanic" : ""})`;
+    const honorRows = honorCtl.links.filter((l) => !l._removed).map((l) => {
+      const h = honors.find((x) => x.id === l.honor_id);
+      return { name: h?.name ?? "Unknown honor", v: (isTitanic ? h?.crusade_points_titanic : h?.crusade_points) ?? 0 };
+    });
+    const scarRows = scarCtl.links.filter((l) => !l._removed).map((l) => {
+      const s = scars.find((x) => x.id === l.scar_id);
+      return { name: s?.name ?? "Unknown scar", v: (isTitanic ? s?.crusade_points_titanic : s?.crusade_points) ?? 0 };
+    });
+    return {
+      honorRows, scarRows, isTitanic,
+      honorCp: honorRows.reduce((n, r) => n + r.v, 0),
+      scarCp: scarRows.reduce((n, r) => n + r.v, 0),
+    };
+  }
+  function updateCp() {
+    cpValue.textContent = String(cpParts().honorCp + cpParts().scarCp);
+  }
+  function showCpBreakdown() {
+    const { honorRows, scarRows, honorCp, scarCp, isTitanic } = cpParts();
+    const total = honorCp + scarCp;
+    const row = (r) => el("li", {}, `${r.name}: ${r.v > 0 ? "+" : ""}${r.v} CP`);
+    openModal("How crusade points are calculated", el("div", { class: "cp-breakdown" },
+      el("p", {}, "A unit's crusade points come from its battle honors and battle scars. XP is not part of the calculation."),
+      isTitanic
+        ? el("p", {}, "This unit is titanic, so every honor and scar counts at double value. The values below already include that.")
+        : null,
+      el("h3", { class: "form-section" }, "Battle honors"),
+      honorRows.length
+        ? el("ul", {}, ...honorRows.map(row))
+        : el("p", { class: "muted" }, "This unit has no battle honors yet."),
+      el("h3", { class: "form-section" }, "Battle scars"),
+      scarRows.length
+        ? el("ul", {}, ...scarRows.map(row))
+        : el("p", { class: "muted" }, "This unit has no battle scars yet."),
+      el("p", { class: "cp-total" },
+        scarCp < 0
+          ? `Total: ${total} crusade points (${honorCp} from honors, ${-scarCp} lost to scars).`
+          : `Total: ${total} crusade points, all from honors.`)));
   }
   titanic.addEventListener("change", updateCp);
   updateCp();
@@ -108,7 +150,10 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
 
   const body = el("div", {},
     field("Name", name), field("Notes", notes),
-    field(`XP (cap ${LIMITS.MAX_XP})`, xp), xpWarn, cpReadout,
+    el("div", { class: "grid-2" },
+      field(`XP (cap ${LIMITS.MAX_XP})`, xp),
+      field("Rank (from XP)", rankOut)),
+    xpWarn, cpField,
     ...(showTally ? [field("Veteran tally", tally)] : []),
     field("Unit composition", comp), field("Points", pts), field("Enhancements", enhance),
     el("h3", { class: "form-section" }, "Record"),
