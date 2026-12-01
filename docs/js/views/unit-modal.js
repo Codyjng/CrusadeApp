@@ -133,7 +133,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     const total = honorCp + scarCp;
     const row = (r) => el("li", {}, `${r.name}: ${r.v > 0 ? "+" : ""}${r.v} CP`);
     openModal("How crusade points are calculated", el("div", { class: "cp-breakdown" },
-      el("p", {}, "A unit's crusade points come from its battle honors and battle scars. XP is not part of the calculation."),
+      el("p", {}, "A unit's crusade points come from its battle honors and battle scars."),
       isTitanic
         ? el("p", {}, "This unit is titanic, so every honor and scar counts at double value. The values below already include that.")
         : null,
