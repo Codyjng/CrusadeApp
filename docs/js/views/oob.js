@@ -187,6 +187,17 @@ function rankName(xp) {
   return "Battle Ready";
 }
 
+// flip a unit between active and reserve straight from the card or list row
+async function setActive(u, checked, checkbox) {
+  try {
+    await db.update("units", { is_active: checked }, { id: u.id });
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  } catch (e) {
+    checkbox.checked = !checked;
+    toast(e.message ?? "Could not update the unit", "error");
+  }
+}
+
 function unitCard(u, honorLinks, scarLinks, honorById, scarById) {
   const hCount = honorLinks.filter((l) => l.unit_id === u.id).length;
   const sCount = scarLinks.filter((l) => l.unit_id === u.id).length;
@@ -197,9 +208,11 @@ function unitCard(u, honorLinks, scarLinks, honorById, scarById) {
   const ooa = (u.battles_played ?? 0) - (u.battles_survived ?? 0);
   const showTally = state.campaign?.scoring_type === "tyrannic_war";
   const showScars = state.campaign?.show_ooa_scars !== false;
-  return el("button", {
+  return el("div", {
     class: "unit-card",
+    role: "button", tabindex: "0",
     onclick: () => openUnitModal({ unit: u }),
+    onkeydown: (e) => { if (e.key === "Enter") openUnitModal({ unit: u }); },
   },
     el("div", { class: "unit-card-top" },
       el("span", { class: "unit-name" }, u.name),
@@ -209,11 +222,15 @@ function unitCard(u, honorLinks, scarLinks, honorById, scarById) {
       el("span", { class: "xp-num" },
         `${u.xp ?? 0} XP · ${cp} CP${showTally ? ` · tally ${u.tyrannic_war_vet_tally ?? 0}` : ""}`)),
     el("div", { class: "unit-badges" },
+      el("label", { class: "check unit-active", onclick: (e) => e.stopPropagation() },
+        el("input", {
+          type: "checkbox", checked: u.is_active !== false,
+          onchange: (e) => setActive(u, e.target.checked, e.target),
+        }), "Active"),
       hCount ? el("span", { class: "tag tag-honor" }, `${hCount} honor${hCount > 1 ? "s" : ""}`) : null,
       showScars && sCount ? el("span", { class: "tag tag-scar" }, `${sCount} scar${sCount > 1 ? "s" : ""}`) : null,
       showScars && ooa > 0 ? el("span", { class: "tag tag-ooa" }, `${ooa}× out of action`) : null,
-      u.is_destroyed ? el("span", { class: "tag tag-dead" }, "Destroyed") : null,
-      u.is_active === false ? el("span", { class: "tag tag-muted" }, "Reserve") : null));
+      u.is_destroyed ? el("span", { class: "tag tag-dead" }, "Destroyed") : null));
 }
 
 // compact list view for a group of units; rows open the unit modal
@@ -226,11 +243,11 @@ function unitList(rows, honorLinks, scarLinks, honorById, scarById) {
       .reduce((n, l) => n + ((u.is_titanic ? scarById[l.scar_id]?.crusade_points_titanic : scarById[l.scar_id]?.crusade_points) ?? 0), 0);
   const statusOf = (u) => {
     if (u.is_destroyed) return "Destroyed";
-    if (u.is_active === false) return "Reserve";
     return rankName(u.xp ?? 0);
   };
   return el("table", { class: "unit-table" },
     el("thead", {}, el("tr", {},
+      el("th", {}, "Active"),
       el("th", {}, "Name"),
       el("th", {}, "XP"),
       el("th", {}, "CP"),
@@ -244,6 +261,12 @@ function unitList(rows, honorLinks, scarLinks, honorById, scarById) {
       const ooa = (u.battles_played ?? 0) - (u.battles_survived ?? 0);
       const status = statusOf(u) + (showScars && ooa > 0 && !u.is_destroyed ? ` · ${ooa}× OOA` : "");
       return el("tr", { onclick: () => openUnitModal({ unit: u }) },
+        el("td", { class: "unit-table-active", onclick: (e) => e.stopPropagation() },
+          el("input", {
+            type: "checkbox", checked: u.is_active !== false,
+            "aria-label": `${u.name} active`,
+            onchange: (e) => setActive(u, e.target.checked, e.target),
+          })),
         el("td", { class: "unit-table-name" }, u.name),
         el("td", {}, String(u.xp ?? 0)),
         el("td", {}, String(cpOf(u))),
