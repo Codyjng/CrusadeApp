@@ -691,3 +691,8 @@ body.modal-open { overflow: hidden; }
 }
 .help-tip:hover .help-tip-text, .help-tip:focus-visible .help-tip-text { display: block; }
 .help-tip-text strong { display: block; margin-bottom: 3px; font-size: 12px; color: var(--bone-dim); }
+.help-tip-row {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 12px; line-height: 1.7;
+}
+.help-tip-xp { color: var(--bone-dim); font-variant-numeric: tabular-nums; }
