@@ -40,12 +40,12 @@ def main():
     if not ids:
         print("No faction named 'None' found; nothing to do.")
         return
-    cur.execute("select count(*) from forces where faction_id = any(%s)", (ids,))
+    cur.execute("select count(*) from forces where faction_id = any(%s::uuid[])", (ids,))
     forces = cur.fetchone()[0]
-    cur.execute("select count(*) from agendas where faction_id = any(%s)", (ids,))
+    cur.execute("select count(*) from agendas where faction_id = any(%s::uuid[])", (ids,))
     agendas = cur.fetchone()[0]
     print(f"'None' faction(s): {len(ids)} | forces using it: {forces} | agendas under it: {agendas}")
-    cur.execute("update agendas set faction_id = null where faction_id = any(%s)", (ids,))
+    cur.execute("update agendas set faction_id = null where faction_id = any(%s::uuid[])", (ids,))
     conn.commit()
     print(f"Moved {cur.rowcount} agenda(s) to faction_id = null (crusade-wide).")
     cur.close()
