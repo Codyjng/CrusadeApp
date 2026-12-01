@@ -309,7 +309,7 @@ export async function render(content) {
     oninput: (e) => { unitFilter.search = e.target.value; rebuildGrid(); } });
   const roleSel = el("select", { class: "select select-sm", "aria-label": "Filter by battlefield role",
     onchange: (e) => { unitFilter.role = e.target.value; rebuildGrid(); } },
-    el("option", { value: "" }, "All roles"),
+    el("option", { value: "" }, "Role"),
     ...rolesPresent.map((r) => el("option", { value: r, selected: r === unitFilter.role }, r)));
   const activeSel = el("select", { class: "select select-sm", "aria-label": "Filter by status",
     onchange: (e) => { unitFilter.active = e.target.value; rebuildGrid(); } },
@@ -320,9 +320,13 @@ export async function render(content) {
   const sortSel = el("select", { class: "select select-sm", "aria-label": "Sort units",
     onchange: (e) => { unitFilter.sort = e.target.value; rebuildGrid(); } },
     el("option", { value: "", selected: !unitFilter.sort }, "Sort: name"),
-    el("option", { value: "points", selected: unitFilter.sort === "points" }, "Sort: points"),
-    el("option", { value: "xp", selected: unitFilter.sort === "xp" }, "Sort: XP"),
-    el("option", { value: "cp", selected: unitFilter.sort === "cp" }, "Sort: crusade points"));
+    el("option", { value: "name-desc", selected: unitFilter.sort === "name-desc" }, "Name (Z-A)"),
+    el("option", { value: "points-desc", selected: unitFilter.sort === "points-desc" }, "Points ↓"),
+    el("option", { value: "points-asc", selected: unitFilter.sort === "points-asc" }, "Points ↑"),
+    el("option", { value: "xp-desc", selected: unitFilter.sort === "xp-desc" }, "XP ↓"),
+    el("option", { value: "xp-asc", selected: unitFilter.sort === "xp-asc" }, "XP ↑"),
+    el("option", { value: "cp-desc", selected: unitFilter.sort === "cp-desc" }, "Crusade pts ↓"),
+    el("option", { value: "cp-asc", selected: unitFilter.sort === "cp-asc" }, "Crusade pts ↑"));
   const clearBtn = el("button", { class: "btn btn-sm btn-ghost", hidden: true,
     onclick: () => {
       unitFilter = { search: "", role: "", active: "", sort: "" };
@@ -347,10 +351,14 @@ export async function render(content) {
     if (unitFilter.role) shown = shown.filter((u) => (u.battlefield_role ?? "Units") === unitFilter.role);
     if (unitFilter.active === "active") shown = shown.filter((u) => u.is_active);
     if (unitFilter.active === "reserve") shown = shown.filter((u) => !u.is_active);
-    if (unitFilter.sort === "points") shown = [...shown].sort((a, b) => (b.points ?? 0) - (a.points ?? 0));
-    else if (unitFilter.sort === "xp") shown = [...shown].sort((a, b) => (b.xp ?? 0) - (a.xp ?? 0));
-    else if (unitFilter.sort === "cp") shown = [...shown].sort((a, b) => unitCp(b) - unitCp(a));
-    else shown = [...shown].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
+    if (unitFilter.sort) {
+      const [field, d] = unitFilter.sort.split("-");
+      const m = d === "asc" ? 1 : -1;
+      if (field === "points") shown = [...shown].sort((a, b) => m * ((a.points ?? 0) - (b.points ?? 0)));
+      else if (field === "xp") shown = [...shown].sort((a, b) => m * ((a.xp ?? 0) - (b.xp ?? 0)));
+      else if (field === "cp") shown = [...shown].sort((a, b) => m * (unitCp(a) - unitCp(b)));
+      else shown = [...shown].sort((a, b) => m * (a.name ?? "").localeCompare(b.name ?? ""));
+    } else shown = [...shown].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
     clearBtn.hidden = !unitFilter.search && !unitFilter.role && !unitFilter.active && !unitFilter.sort;
     countLabel.textContent = `${shown.length} of ${units.length}`;
     grid.replaceChildren();
