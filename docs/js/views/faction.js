@@ -168,10 +168,11 @@ async function tauBlock(content, tracker, canEdit, force) {
   const active = systems.find((s) => s.is_active) ?? null;
   const tmplName = (id) => templates.find((t) => t.id === id)?.name ?? "";
   const done = (p) => p.assimilated || p.razed || p.conquered_by_tracker;
-  const noteLine = (p) => {
-    const line = (p.notes ?? "").split("\n").find((l) => l.trim()) ?? "";
+  const truncLine = (text) => {
+    const line = (text ?? "").split("\n").find((l) => l.trim()) ?? "";
     return line.length > 40 ? `${line.slice(0, 40)}…` : line;
   };
+  const noteLine = (p) => truncLine(p.notes);
 
   // Faction currency — always the first section on the page
   content.append(el("section", { class: "manage-block" },
@@ -196,6 +197,14 @@ async function tauBlock(content, tracker, canEdit, force) {
     const body = el("div", { class: "tau-system-body", hidden: !open });
 
     const coreLocked = (p) => p.is_core_world && !planets.filter((q) => q.id !== p.id).every(done);
+    // one planet per fully conquered system joins the supply lines; show its
+    // effect on the collapsed row
+    const inSupply = planets.find((p) => p.added_to_supply_line);
+    const supplyText = inSupply
+      ? inSupply.supply_line_effect
+        ?? templates.find((t) => t.id === inSupply.template_id)?.supply_line_effect
+        ?? ""
+      : "";
 
     // collapsible row: caret + name + temperament + progress, Edit beside it
     const caret = el("span", { class: "tau-caret" }, open ? "▾" : "▸");
@@ -208,6 +217,7 @@ async function tauBlock(content, tracker, canEdit, force) {
         el("span", { class: "tau-system-name" }, s.name),
         sTemp ? el("span", { class: "tau-system-temp" }, sTemp.name) : null,
         el("span", { class: "tau-system-progress" }, `${conqueredCount} of ${s.planet_target} planets conquered`),
+        supplyText ? el("span", { class: "tau-system-supply", title: supplyText }, truncLine(supplyText)) : null,
         s.is_active ? el("span", { class: "tag tag-honor" }, "active") : null),
       el("button", {
         class: "btn btn-sm btn-ghost",
@@ -217,7 +227,7 @@ async function tauBlock(content, tracker, canEdit, force) {
     const planetTable = el("div", { class: "table-wrap" }, el("table", { class: "table" },
       el("thead", {}, el("tr", {},
         el("th", {}, "Planet"), el("th", {}, "Class"), el("th", {}, "Mil"), el("th", {}, "Dip"),
-        el("th", {}, "Status"), el("th", {}, "Supply"), el("th", {}, "Notes"), el("th", {}, ""))),
+        el("th", {}, "Status"), el("th", {}, "Supply"), el("th", {}, "Assimilation"), el("th", {}, "Supply effect"), el("th", {}, "Notes"), el("th", {}, ""))),
       el("tbody", {}, ...planets.map((p) => el("tr", {},
         el("td", { class: "td-lead" }, p.name, p.is_core_world ? el("span", { class: "tag tag-honor" }, "core") : null),
         el("td", {}, tmplName(p.template_id)),
@@ -225,6 +235,8 @@ async function tauBlock(content, tracker, canEdit, force) {
         el("td", {}, p.diplomat_power ?? ""),
         el("td", {}, p.razed ? "Razed" : p.assimilated ? "Assimilated" : p.conquered_by_tracker ? "Conquered" : "Unconquered"),
         el("td", {}, p.added_to_supply_line ? "✓" : ""),
+        el("td", {}, truncLine(p.assimilation_abilities)),
+        el("td", {}, truncLine(p.supply_line_effect)),
         el("td", {}, noteLine(p)),
         canEdit
           ? el("td", { class: "btn-row" },
@@ -255,7 +267,7 @@ async function tauBlock(content, tracker, canEdit, force) {
         ? planetTable
         : el("p", { class: "muted" }, "No planets in this system yet."));
     if (canEdit && coreTaken) body.append(el("div", { class: "btn-row" },
-      el("button", { class: "btn btn-sm btn-primary", onclick: () => openSupplyModal(planets, s, tracker, force) }, "Set Up Supply Lines")));
+      el("button", { class: "btn btn-sm btn-primary", onclick: () => openSupplyModal(planets, s, templates, tracker, force) }, "Set Up Supply Lines")));
 
     systemsBlock.append(row, body);
   }
@@ -297,6 +309,8 @@ function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
     if (!t) return;
     if (!mil.value.trim()) mil.value = t.military_power ?? "";
     if (!dip.value.trim()) dip.value = t.diplomat_power ?? "";
+    if (!assimAbilities.value.trim()) assimAbilities.value = t.assimilation_abilities ?? "";
+    if (!supplyEffect.value.trim()) supplyEffect.value = t.supply_line_effect ?? "";
   } },
     el("option", { value: "" }, "—"),
     ...templates.map((t) => el("option", { value: t.id, selected: t.id === planet?.template_id }, t.name)));
@@ -328,6 +342,8 @@ function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
   const supply = el("input", { type: "checkbox", checked: !!planet?.added_to_supply_line });
   const notes = el("textarea", { class: "input", rows: 2 });
   notes.value = planet?.notes ?? "";
+  const assimAbilities = el("textarea", { class: "input", rows: 3, value: planet?.assimilation_abilities ?? "" });
+  const supplyEffect = el("textarea", { class: "input", rows: 3, value: planet?.supply_line_effect ?? "" });
   const err = el("p", { class: "form-error", hidden: true });
   openModal(planet ? "Edit planet" : "New planet", el("div", {},
     el("div", { class: "grid-2" },
@@ -347,6 +363,9 @@ function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
       el("label", { class: "check" }, razed, "Razed"),
       el("label", { class: "check" }, supply, "In supply line")),
     el("label", { class: "field" }, el("span", { class: "field-label" }, "Notes"), notes),
+    el("div", { class: "grid-2" },
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Assimilation abilities"), assimAbilities),
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Supply line effect"), supplyEffect)),
     err,
     el("div", { class: "btn-row" },
       planet ? el("button", {
@@ -375,6 +394,8 @@ function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
             razed: razed.checked,
             added_to_supply_line: supply.checked,
             notes: notes.value.trim() || null,
+            assimilation_abilities: assimAbilities.value.trim() || null,
+            supply_line_effect: supplyEffect.value.trim() || null,
           };
           try {
             if (planet) await db.update("tau_planets", row, { id: planet.id });
@@ -539,18 +560,28 @@ function openTakeoverModal(planet, system, tracker) {
       }, "Confirm"))));
 }
 
-function openSupplyModal(planets, system, tracker, force) {
+function openSupplyModal(planets, system, templates, tracker, force) {
   const options = planets.filter((p) => !p.razed);
   if (!options.length) { toast("No planet can join the supply lines: razed worlds cannot be selected.", "error"); return; }
   const rp = force?.requisition_points ?? 0;
   const pick = el("select", { class: "select" },
     ...options.map((p) => el("option", { value: p.id, selected: p.is_core_world },
       `${p.name}${p.is_core_world ? " (core, 1RP)" : " (2RP)"}`)));
+  const effect = el("p", { class: "muted", style: "margin:5px 0 0;white-space:pre-line" });
+  const updateEffect = () => {
+    const p = options.find((x) => x.id === pick.value);
+    effect.textContent = p?.supply_line_effect
+      ?? templates.find((t) => t.id === p?.template_id)?.supply_line_effect
+      ?? "";
+  };
+  pick.addEventListener("change", updateEffect);
+  updateEffect();
   const cost = () => (options.find((p) => p.id === pick.value)?.is_core_world ? 1 : 2);
   const err = el("p", { class: "form-error", hidden: true });
   openModal("Set Up Supply Lines", el("div", {},
     el("p", { class: "muted" }, `Select the planet to incorporate into your supply lines; its Supply Line Effect takes effect. You have ${rp}RP. After this purchase, generate a new system (points reset to 0).`),
     el("label", { class: "field" }, el("span", { class: "field-label" }, "Planet"), pick),
+    effect,
     err,
     el("div", { class: "btn-row" },
       el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),

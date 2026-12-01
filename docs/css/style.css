@@ -964,6 +964,14 @@ th.sort-desc::after { content: "▼"; }
   font-size: 13px;
   white-space: nowrap;
 }
+.tau-system-supply {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .tau-system-body {
   padding: 4px 12px 10px 24px;
   margin: -4px 0 10px;
