@@ -44,6 +44,16 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
   // rank is derived from XP and updates as XP is typed
   const rankOut = el("div", { class: "input input-readonly" }, rankName(unit?.xp ?? 0));
   xp.addEventListener("input", () => { rankOut.textContent = rankName(+xp.value || 0); });
+  const rankLabel = el("span", { class: "field-label" },
+    "Rank (from XP)",
+    el("span", { class: "help-tip", tabindex: "0", "aria-label": "Rank thresholds" }, "?",
+      el("span", { class: "help-tip-text" },
+        el("strong", {}, "Ranks by XP"),
+        el("span", {}, "Battle Ready: 0"),
+        el("span", {}, "Blooded: 6"),
+        el("span", {}, "Veteran: 16"),
+        el("span", {}, "Heroic: 30"),
+        el("span", {}, "Legendary: 40"))));
 
   const err = el("p", { class: "form-error", hidden: true });
 
@@ -152,7 +162,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     field("Name", name), field("Notes", notes),
     el("div", { class: "grid-2" },
       field(`XP (cap ${LIMITS.MAX_XP})`, xp),
-      field("Rank (from XP)", rankOut)),
+      el("label", { class: "field" }, rankLabel, rankOut)),
     xpWarn, cpField,
     ...(showTally ? [field("Veteran tally", tally)] : []),
     field("Unit composition", comp), field("Points", pts), field("Enhancements", enhance),

@@ -662,3 +662,32 @@ body.modal-open { overflow: hidden; }
 .cp-breakdown ul { margin: 4px 0 12px; padding-left: 20px; }
 .cp-breakdown li { margin: 2px 0; }
 .cp-total { font-weight: 600; margin: 6px 0 0; }
+
+/* hover tooltip on the "?" next to a field label */
+.help-tip {
+  position: relative;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 15px; height: 15px; margin-left: 6px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  font-size: 10.5px; line-height: 1; font-weight: 400;
+  color: var(--muted);
+  cursor: help;
+  user-select: none;
+}
+.help-tip:hover, .help-tip:focus-visible { color: var(--brass-bright); border-color: var(--brass-dim); }
+.help-tip-text {
+  display: none;
+  position: absolute; top: calc(100% + 7px); left: 50%; transform: translateX(-50%);
+  z-index: 30;
+  width: 150px;
+  background: var(--iron-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font-size: 12.5px; line-height: 1.5; text-align: left;
+  color: var(--bone);
+  box-shadow: 0 4px 14px rgba(0,0,0,.4);
+}
+.help-tip:hover .help-tip-text, .help-tip:focus-visible .help-tip-text { display: block; }
+.help-tip-text strong { display: block; margin-bottom: 3px; font-size: 12px; color: var(--bone-dim); }
