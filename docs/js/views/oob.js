@@ -92,8 +92,7 @@ export async function render(content) {
   const forceBar = el("div", { class: "force-bar" },
     el("div", {},
       el("h1", { class: "page-title" }, force.name),
-      el("p", { class: "muted" },
-        `${faction?.name ?? ""} · Supply ${force.supply_limit ?? 0} pts · ${force.requisition_points ?? 0} RP · ${force.total_battles ?? 0} battles (${force.battles_won ?? 0} won)`)),
+      el("p", { class: "muted" }, faction?.name ?? "")),
     el("div", { class: "btn-row" },
       myForces.length > 1
         ? el("select", {
@@ -109,6 +108,23 @@ export async function render(content) {
 
   if (force.description)
     content.append(el("p", { class: "force-desc" }, force.description));
+
+  // force rollups: crusade points = XP + honor CP − scar CP, active units only
+  const unitCp = (u) =>
+    (u.xp ?? 0)
+    + honorLinks.filter((l) => l.unit_id === u.id).reduce((n, l) => n + (honorById[l.honor_id]?.crusade_points ?? 0), 0)
+    - scarLinks.filter((l) => l.unit_id === u.id).reduce((n, l) => n + (scarById[l.scar_id]?.crusade_points ?? 0), 0);
+  const activeUnits = units.filter((u) => u.is_active !== false);
+  const supplyUsed = activeUnits.reduce((n, u) => n + (u.points ?? 0), 0);
+  const crusadePoints = activeUnits.reduce((n, u) => n + unitCp(u), 0);
+  const statCard = (num, label) => el("div", { class: "stat-card" },
+    el("span", { class: "stat-num" }, String(num)),
+    el("span", { class: "stat-label" }, label));
+  content.append(el("div", { class: "stat-cards" },
+    statCard(`${supplyUsed} / ${force.supply_limit ?? 0}`, "Supply used / limit"),
+    statCard(`${force.requisition_points ?? 0}`, "Requisition points"),
+    statCard(`${crusadePoints}`, "Crusade points"),
+    statCard(`${force.battles_won ?? 0} / ${force.total_battles ?? 0}`, "Battles won / played")));
 
   const groups = {};
   for (const u of units) (groups[u.battlefield_role ?? "Units"] ??= []).push(u);
@@ -142,6 +158,9 @@ function rankName(xp) {
 function unitCard(u, honorLinks, scarLinks, honorById, scarById) {
   const hCount = honorLinks.filter((l) => l.unit_id === u.id).length;
   const sCount = scarLinks.filter((l) => l.unit_id === u.id).length;
+  const cp = (u.xp ?? 0)
+    + honorLinks.filter((l) => l.unit_id === u.id).reduce((n, l) => n + (honorById[l.honor_id]?.crusade_points ?? 0), 0)
+    - scarLinks.filter((l) => l.unit_id === u.id).reduce((n, l) => n + (scarById[l.scar_id]?.crusade_points ?? 0), 0);
   const ooa = (u.battles_played ?? 0) - (u.battles_survived ?? 0);
   const showTally = state.campaign?.scoring_type === "tyrannic_war";
   const showScars = state.campaign?.show_ooa_scars !== false;
@@ -155,7 +174,7 @@ function unitCard(u, honorLinks, scarLinks, honorById, scarById) {
     el("div", { class: "unit-xp" },
       el("span", { class: `rank rank-${rankFor(u.xp ?? 0)}` }, rankName(u.xp ?? 0)),
       el("span", { class: "xp-num" },
-        `${u.xp ?? 0} XP${showTally ? ` · tally ${u.tyrannic_war_vet_tally ?? 0}` : ""}`)),
+        `${u.xp ?? 0} XP · ${cp} CP${showTally ? ` · tally ${u.tyrannic_war_vet_tally ?? 0}` : ""}`)),
     el("div", { class: "unit-badges" },
       hCount ? el("span", { class: "tag tag-honor" }, `${hCount} honor${hCount > 1 ? "s" : ""}`) : null,
       showScars && sCount ? el("span", { class: "tag tag-scar" }, `${sCount} scar${sCount > 1 ? "s" : ""}`) : null,

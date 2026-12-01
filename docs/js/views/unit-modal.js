@@ -42,7 +42,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
   const err = el("p", { class: "form-error", hidden: true });
 
   // catalogs with add/remove
-  const chipList = (catalog, links, key, table, limit, warnText) => {
+  const chipList = (catalog, links, key, table, limit, warnText, onChange) => {
     const wrap = el("div", { class: "chip-list" });
     const count = () => links.filter((l) => !l._removed).length;
     const warn = el("p", { class: "rule-warn", hidden: count() > limit }, warnText);
@@ -55,7 +55,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
           item?.name ?? "?",
           el("button", {
             class: "chip-x", type: "button", "aria-label": "Remove",
-            onclick: () => { l._removed = true; redraw(); },
+            onclick: () => { l._removed = true; redraw(); onChange?.(); },
           }, "×")));
       }
       if (!count()) wrap.append(el("span", { class: "muted" }, "None yet"));
@@ -72,23 +72,37 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
         links.push({ [key]: addSel.value, _new: true });
         addSel.value = "";
         redraw();
+        onChange?.();
       },
     }, "Add");
     redraw();
     return { node: el("div", {}, wrap, el("div", { class: "chip-add" }, addSel, addBtn), warn), links, key, table };
   };
   const honorCtl = chipList(honors, [...myHonors], "honor_id", "unit_battle_honors", LIMITS.MAX_HONORS,
-    `Core rules allow up to ${LIMITS.MAX_HONORS} battle honors per unit.`);
+    `Core rules allow up to ${LIMITS.MAX_HONORS} battle honors per unit.`, () => updateCp());
   const scarCtl = chipList(scars, [...myScars], "scar_id", "unit_battle_scars", LIMITS.MAX_SCARS,
-    `Core rules allow up to ${LIMITS.MAX_SCARS} battle scars per unit.`);
+    `Core rules allow up to ${LIMITS.MAX_SCARS} battle scars per unit.`, () => updateCp());
   const reqCtl = chipList(reqs, [...myReqs], "requisition_id", "unit_requisitions", 99, "");
+
+  // live crusade-point readout: XP + honor CP − scar CP
+  const cpReadout = el("p", { class: "cp-readout" });
+  function updateCp() {
+    const honorCp = honorCtl.links.filter((l) => !l._removed)
+      .reduce((n, l) => n + (honors.find((h) => h.id === l.honor_id)?.crusade_points ?? 0), 0);
+    const scarCp = scarCtl.links.filter((l) => !l._removed)
+      .reduce((n, l) => n + (scars.find((s) => s.id === l.scar_id)?.crusade_points ?? 0), 0);
+    const xpVal = +xp.value || 0;
+    cpReadout.textContent = `Crusade points: ${xpVal + honorCp - scarCp} (XP ${xpVal} + honors ${honorCp} − scars ${scarCp})`;
+  }
+  xp.addEventListener("input", updateCp);
+  updateCp();
 
   const showTally = state.campaign?.scoring_type === "tyrannic_war";
   const showScars = state.campaign?.show_ooa_scars !== false;
 
   const body = el("div", {},
     field("Name", name), field("Notes", notes),
-    field(`XP (cap ${LIMITS.MAX_XP})`, xp), xpWarn,
+    field(`XP (cap ${LIMITS.MAX_XP})`, xp), xpWarn, cpReadout,
     ...(showTally ? [field("Veteran tally", tally)] : []),
     field("Unit composition", comp), field("Points", pts), field("Enhancements", enhance),
     el("h3", { class: "form-section" }, "Record"),
