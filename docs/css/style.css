@@ -397,7 +397,7 @@ body.modal-open { overflow: hidden; }
 .agenda-list { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
 
 /* ------------------------------------------------------------- story */
-.story-list { display: flex; flex-direction: column; gap: 26px; max-width: 74ch; }
+.story-list { display: flex; flex-direction: column; gap: 26px; max-width: 74ch; margin: 0 auto; }
 .story-section {
   background: var(--iron-2);
   border: 1px solid var(--line-soft);
