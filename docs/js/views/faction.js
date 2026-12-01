@@ -269,7 +269,12 @@ function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
       selected: planet ? s.id === planet.system_id : s.id === activeSystem?.id,
     }, s.name + (s.is_active ? " (active)" : ""))));
   const core = el("input", { type: "checkbox", checked: !!planet?.is_core_world });
-  const template = el("select", { class: "select" },
+  const template = el("select", { class: "select", onchange: () => {
+    const t = templates.find((x) => x.id === template.value);
+    if (!t) return;
+    if (!mil.value.trim()) mil.value = t.military_power ?? "";
+    if (!dip.value.trim()) dip.value = t.diplomat_power ?? "";
+  } },
     el("option", { value: "" }, "—"),
     ...templates.map((t) => el("option", { value: t.id, selected: t.id === planet?.template_id }, t.name)));
   const mil = el("input", { class: "input", value: planet?.military_power ?? "" });
