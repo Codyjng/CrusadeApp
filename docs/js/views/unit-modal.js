@@ -6,6 +6,22 @@ import { LIMITS } from "../config.js";
 import { state } from "../app.js";
 import { rankName } from "./oob.js";
 
+// Lightweight popup layered on top of the unit modal: openModal would wipe
+// the unsaved unit form, so secondary popups use this instead.
+function overlayModal(title, bodyNode) {
+  const overlay = el("div", {
+    class: "overlay-backdrop",
+    onclick: (e) => { if (e.target === overlay) overlay.remove(); },
+  },
+    el("div", { class: "modal-box" },
+      el("div", { class: "modal-head" },
+        el("h2", {}, title),
+        el("button", { class: "icon-btn", "aria-label": "Close", onclick: () => overlay.remove() }, "✕")),
+      el("div", { class: "modal-body" }, bodyNode)));
+  document.body.append(overlay);
+  return overlay;
+}
+
 export async function openUnitModal({ unit = null, force = null } = {}) {
   const [honors, scars, reqs, myHonors, myScars, myReqs] = await Promise.all([
     db.select("battle_honors", { order: "name" }),
@@ -57,7 +73,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
 
   // catalogs with add/remove; addFilter limits what the picker offers
   // (existing chips stay visible even if they no longer pass the filter)
-  const chipList = (catalog, links, key, table, limit, warnText, onChange, addFilter) => {
+  const chipList = (catalog, links, key, table, limit, warnText, onChange, addFilter, showInfo) => {
     const keep = addFilter ?? (() => true);
     const wrap = el("div", { class: "chip-list" });
     const count = () => links.filter((l) => !l._removed).length;
@@ -69,6 +85,11 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
         const item = catalog.find((c) => c.id === l[key]);
         wrap.append(el("span", { class: "chip" },
           item?.name ?? "?",
+          ...(showInfo && item?.description ? [el("button", {
+            class: "chip-info", type: "button", "aria-label": "Details",
+            onclick: () => overlayModal(item.name, el("div", { class: "agenda-info" },
+              el("p", {}, item.description))),
+          }, "i")] : []),
           el("button", {
             class: "chip-x", type: "button", "aria-label": "Remove",
             onclick: () => { l._removed = true; redraw(); onChange?.(); },
@@ -109,7 +130,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
         : (l._new ? -reqCost(l.requisition_id) : 0)), 0);
   const rpOut = el("span", { class: "rp-balance" }, `${force?.requisition_points ?? 0} RP`);
   const updateRp = () => { rpOut.textContent = `${(force?.requisition_points ?? 0) + reqDelta()} RP`; };
-  const reqCtl = chipList(reqs, [...myReqs], "requisition_id", "unit_requisitions", 99, "", updateRp);
+  const reqCtl = chipList(reqs, [...myReqs], "requisition_id", "unit_requisitions", 99, "", updateRp, null, true);
 
   // read-only crusade points: honor CP − scar CP (titanic units use the
   // titanic values; honors are +1, relics +2/+3, scars −1, all doubled if titanic)

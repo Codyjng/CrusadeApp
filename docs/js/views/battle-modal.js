@@ -216,9 +216,20 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
         el("option", { value: "" }, "Custom spend (set the amount)…"),
         ...reqs.map((r) => el("option", { value: r.id }, `${r.name} (${r.cost} RP)`)));
       const amount = el("input", { class: "input", type: "number", min: "1", placeholder: "RP cost" });
+      // info link for the selected requisition, same as the agenda info links
+      const reqInfoBtn = el("button", {
+        class: "btn-link agenda-info-link", type: "button", hidden: true,
+        onclick: () => {
+          const r = reqs.find((x) => x.id === reqSel.value);
+          if (r) overlayModal(r.name, el("div", { class: "agenda-info" },
+            el("p", { class: "agenda-info-type" }, `${r.cost} RP`),
+            r.description ? el("p", {}, r.description) : null));
+        },
+      }, "info");
       reqSel.addEventListener("change", () => {
         const r = reqs.find((x) => x.id === reqSel.value);
         if (r) amount.value = r.cost;
+        reqInfoBtn.hidden = !r;
       });
       const unitSel = el("select", { class: "select" },
         el("option", { value: "" }, "Attach to unit (optional)…"),
@@ -227,7 +238,7 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
       const berr = el("p", { class: "form-error", hidden: true });
       const ov = overlayModal("Spend requisition points", el("div", {},
         el("p", { class: "muted" }, `${f.name} has ${balance} RP to spend.`),
-        field("Requisition", reqSel),
+        field("Requisition", el("div", { class: "field-inline" }, reqSel, reqInfoBtn)),
         el("div", { class: "grid-2" }, field("Cost (RP)", amount), field("Unit", unitSel)),
         field("Note", note),
         berr,
