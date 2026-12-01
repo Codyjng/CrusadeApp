@@ -25,8 +25,13 @@ export async function render(content) {
     db.select("story_sections", { eq: { campaign_id: state.campaignId }, order: "section_order" }),
     db.select("campaign_phases", { eq: { campaign_id: state.campaignId }, order: "phase" }),
   ]);
-  const visible = state.isLeader ? sections : sections.filter((s) => s.revealed);
   const phaseName = (n) => phases.find((p) => p.phase === n)?.name ?? `phase ${n}`;
+  // a section is visible once revealed, or once its auto-reveal phase completes
+  const isRevealed = (s) =>
+    s.revealed
+    || (!!s.reveal_after_phase
+      && phases.find((p) => p.phase === s.reveal_after_phase)?.winning_alliance_id != null);
+  const visible = state.isLeader ? sections : sections.filter(isRevealed);
 
   const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
   content.append(el("div", { class: "page-head sticky-bar" },
@@ -61,7 +66,7 @@ export async function render(content) {
           el("h2", { class: "story-title" },
             s.title ?? `Section ${s.section_order}`),
           el("div", { class: "story-tools" },
-            !s.revealed
+            !isRevealed(s)
               ? el("span", { class: "tag tag-muted" }, `Hidden until ${phaseName(s.reveal_after_phase)}`)
               : null,
             s.updated_at ? el("span", { class: "story-date" }, fmtDate(s.updated_at.slice(0, 10))) : null)),
@@ -71,7 +76,7 @@ export async function render(content) {
                 ? el("button", {
                     class: "btn btn-sm btn-ghost", onclick: () => openSectionModal(s, sections),
                   }, "Edit") : null,
-              eyeIcon(s.revealed))
+              eyeIcon(isRevealed(s)))
           : null),
       s.cover_image_path
         ? el("img", {
