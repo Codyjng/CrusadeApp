@@ -12,9 +12,9 @@ try { unitView = localStorage.getItem("crusade.unitView") ?? "cards"; } catch {}
 
 // units filter/sort state, shared by the card and list views; reset when
 // the user leaves the Order of Battle page
-let unitFilter = { search: "", role: "", active: "", sort: "" };
+let unitFilter = { search: "", active: "", sort: "" };
 window.addEventListener("hashchange", () => {
-  if (!location.hash.startsWith("#/oob")) unitFilter = { search: "", role: "", active: "", sort: "" };
+  if (!location.hash.startsWith("#/oob")) unitFilter = { search: "", active: "", sort: "" };
 });
 
 // the [▾] menu beside "+ New unit"; any click outside it closes it
@@ -303,14 +303,9 @@ export async function render(content) {
   const headActions = el("div", { class: "unit-head-actions" }, viewToggle, newUnitSplit);
 
   // filter/sort toolbar, shared by the card and list views
-  const rolesPresent = [...new Set(units.map((u) => u.battlefield_role ?? "Units"))];
   const unitSearch = el("input", { class: "input input-sm units-search", type: "search",
     placeholder: "Search units", value: unitFilter.search,
     oninput: (e) => { unitFilter.search = e.target.value; rebuildGrid(); } });
-  const roleSel = el("select", { class: "select select-sm", "aria-label": "Filter by battlefield role",
-    onchange: (e) => { unitFilter.role = e.target.value; rebuildGrid(); } },
-    el("option", { value: "" }, "Role"),
-    ...rolesPresent.map((r) => el("option", { value: r, selected: r === unitFilter.role }, r)));
   const activeSel = el("select", { class: "select select-sm", "aria-label": "Filter by status",
     onchange: (e) => { unitFilter.active = e.target.value; rebuildGrid(); } },
     el("option", { value: "" }, "All"),
@@ -319,7 +314,7 @@ export async function render(content) {
   const grid = el("div", { class: "unit-grid" });
   const sortSel = el("select", { class: "select select-sm", "aria-label": "Sort units",
     onchange: (e) => { unitFilter.sort = e.target.value; rebuildGrid(); } },
-    el("option", { value: "", selected: !unitFilter.sort }, "Sort: name"),
+    el("option", { value: "", selected: !unitFilter.sort }, "Name (A-Z)"),
     el("option", { value: "name-desc", selected: unitFilter.sort === "name-desc" }, "Name (Z-A)"),
     el("option", { value: "points-desc", selected: unitFilter.sort === "points-desc" }, "Points ↓"),
     el("option", { value: "points-asc", selected: unitFilter.sort === "points-asc" }, "Points ↑"),
@@ -329,14 +324,14 @@ export async function render(content) {
     el("option", { value: "cp-asc", selected: unitFilter.sort === "cp-asc" }, "Crusade pts ↑"));
   const clearBtn = el("button", { class: "btn btn-sm btn-ghost", hidden: true,
     onclick: () => {
-      unitFilter = { search: "", role: "", active: "", sort: "" };
-      unitSearch.value = ""; roleSel.value = ""; activeSel.value = ""; sortSel.value = "";
+      unitFilter = { search: "", active: "", sort: "" };
+      unitSearch.value = ""; activeSel.value = ""; sortSel.value = "";
       rebuildGrid();
     },
   }, "Clear filters");
   const countLabel = el("span", { class: "units-count" });
   const toolbar = el("div", { class: "units-toolbar" },
-    unitSearch, roleSel, activeSel, sortSel, clearBtn, countLabel);
+    unitSearch, activeSel, sortSel, clearBtn, countLabel);
   const setView = (v) => {
     unitView = v;
     try { localStorage.setItem("crusade.unitView", v); } catch {}
@@ -348,7 +343,6 @@ export async function render(content) {
     let shown = units;
     if (unitFilter.search)
       shown = shown.filter((u) => (u.name ?? "").toLowerCase().includes(unitFilter.search.toLowerCase()));
-    if (unitFilter.role) shown = shown.filter((u) => (u.battlefield_role ?? "Units") === unitFilter.role);
     if (unitFilter.active === "active") shown = shown.filter((u) => u.is_active);
     if (unitFilter.active === "reserve") shown = shown.filter((u) => !u.is_active);
     if (unitFilter.sort) {
@@ -359,7 +353,7 @@ export async function render(content) {
       else if (field === "cp") shown = [...shown].sort((a, b) => m * (unitCp(a) - unitCp(b)));
       else shown = [...shown].sort((a, b) => m * (a.name ?? "").localeCompare(b.name ?? ""));
     } else shown = [...shown].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
-    clearBtn.hidden = !unitFilter.search && !unitFilter.role && !unitFilter.active && !unitFilter.sort;
+    clearBtn.hidden = !unitFilter.search && !unitFilter.active && !unitFilter.sort;
     countLabel.textContent = `${shown.length} of ${units.length}`;
     grid.replaceChildren();
     const groups = {};
