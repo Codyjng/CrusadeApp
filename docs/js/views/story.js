@@ -150,10 +150,40 @@ function openSectionModal(section, sections) {
         const url = isDemo() ? demoUrl : db.publicImageUrl(path);
         editor.focus();
         document.execCommand("insertImage", false, url);
+        const inserted = [...editor.querySelectorAll("img")].pop();
+        if (inserted) selectImage(inserted);
         toast("Image added", "ok");
       } catch (e) { toast(e.message ?? "Upload failed", "error"); }
       fileBtn.value = "";
     },
+  });
+
+  // image width control: click an image in the editor, then drag the slider;
+  // the width persists as an inline style on the img inside content_html
+  let widthTarget = null;
+  const widthLabel = el("span", { class: "img-width-label" }, "100%");
+  const widthRange = el("input", {
+    class: "img-width-range", type: "range", min: "10", max: "100", step: "5", value: "100",
+    "aria-label": "Image width",
+    oninput: () => {
+      if (!widthTarget) return;
+      widthTarget.style.width = `${widthRange.value}%`;
+      widthLabel.textContent = `${widthRange.value}%`;
+    },
+  });
+  const imgBar = el("div", { class: "img-width-bar", hidden: true },
+    el("span", { class: "img-width-hint" }, "Image width"), widthRange, widthLabel);
+  const selectImage = (img) => {
+    if (widthTarget) widthTarget.classList.remove("is-width-target");
+    widthTarget = img;
+    img.classList.add("is-width-target");
+    const pct = parseInt(img.style.width, 10);
+    widthRange.value = String(Number.isFinite(pct) ? pct : 100);
+    widthLabel.textContent = `${widthRange.value}%`;
+    imgBar.hidden = false;
+  };
+  editor.addEventListener("click", (e) => {
+    if (e.target instanceof HTMLImageElement) selectImage(e.target);
   });
 
   openModal(section ? "Edit section" : "New story section", el("div", {},
@@ -172,7 +202,7 @@ function openSectionModal(section, sections) {
       cover),
     el("div", { class: "field" },
       el("span", { class: "field-label" }, "Text"),
-      toolbar, editor, fileBtn),
+      toolbar, editor, imgBar, fileBtn),
     err,
     el("div", { class: "btn-row" },
       section ? el("button", {

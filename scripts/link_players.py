@@ -101,19 +101,29 @@ def main():
         else:
             orphans.append((email, uid))
 
-    # duplicates: rows already attached to an account that are NOT the row we
-    # are about to link (the app's old auto-created rows)
-    link_row_for_user = {}
-    for uid, email in users:
-        for email2, p in links:
-            row = next((u for u in users if u[1] == email2), None)
-            if row and row[0] == uid:
-                link_row_for_user[uid] = p[0]
+    # duplicates: an account attached to more than one players row keeps only
+    # the row a proposed link targets. An account with a single attached row
+    # and no proposed link is left alone (it may simply not be in a crusade
+    # yet, so zero references is normal).
+    attached_by_user = {}
+    for p_id, name, contact, supa_id in players:
+        if supa_id:
+            attached_by_user.setdefault(supa_id, []).append((p_id, name))
+    proposed_row = {uid: p[0] for uid, email in users for e, p in links if e == email}
 
     dupes = []
-    for p_id, name, contact, supa_id in players:
-        if supa_id and supa_id != link_row_for_user.get(supa_id):
-            dupes.append((p_id, name, supa_id))
+    manual = []
+    for uid, rows in attached_by_user.items():
+        keep = proposed_row.get(uid)
+        if len(rows) == 1 and keep is None:
+            continue
+        for p_id, name in rows:
+            if p_id == keep:
+                continue
+            if keep is not None:
+                dupes.append((p_id, name, uid))
+            else:
+                manual.append((p_id, name, uid))
 
     print("=== Auth accounts -> players rows ===")
     for uid, email in users:
@@ -140,13 +150,16 @@ def main():
         print(f"  {email}  ->  no seeded row matches; a row was/will be auto-created")
 
     print("\n=== Duplicate rows that can be deleted ===")
-    if not dupes:
+    if not dupes and not manual:
         print("None.")
     for p_id, name, supa_id in dupes:
         n = reference_count(cur, refs, p_id)
         state = "SAFE to delete (nothing references it)" if n == 0 \
             else f"IN USE ({n} reference(s)) - will be kept"
         print(f"  player '{name}' ({p_id}) on account {supa_id}: {state}")
+    for p_id, name, supa_id in manual:
+        print(f"  player '{name}' ({p_id}) on account {supa_id}: "
+              f"multiple rows, no link proposed - clean up manually if needed")
 
     if not apply:
         print("\nDry run only. Re-run with --apply to make these changes.")
