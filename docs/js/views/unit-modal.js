@@ -3,9 +3,7 @@
 import { db } from "../db.js";
 import { el, openModal, closeModal, toast } from "../ui.js";
 import { LIMITS } from "../config.js";
-
-const ROLES = ["HQ", "Troops", "Elites", "Fast Attack", "Heavy Support",
-  "Dedicated Transport", "Lord of War", "Flyer", "Fortification"];
+import { state } from "../app.js";
 
 export async function openUnitModal({ unit = null, force = null } = {}) {
   const [honors, scars, reqs, myHonors, myScars, myReqs] = await Promise.all([
@@ -18,15 +16,13 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
   ]);
 
   const name = el("input", { class: "input", value: unit?.name ?? "", placeholder: "Unit name" });
-  const role = el("select", { class: "select" },
-    ...ROLES.map((r) => el("option", { value: r, selected: r === (unit?.battlefield_role ?? "Troops") }, r)));
   const pts = el("input", { class: "input", type: "number", value: unit?.points ?? "" });
   const xp = el("input", { class: "input", type: "number", value: unit?.xp ?? 0 });
   const tally = el("input", { class: "input", type: "number", value: unit?.tyrannic_war_vet_tally ?? 0 });
-  const comp = el("textarea", { class: "input", rows: 2 });
+  const comp = el("textarea", { class: "input", rows: 6 });
   comp.value = unit?.unit_composition ?? "";
   const enhance = el("input", { class: "input", value: unit?.enhancements ?? "" });
-  const notes = el("textarea", { class: "input", rows: 2 });
+  const notes = el("textarea", { class: "input", rows: 6 });
   notes.value = unit?.notes ?? "";
   const played = el("input", { class: "input", type: "number", value: unit?.battles_played ?? 0 });
   const survived = el("input", { class: "input", type: "number", value: unit?.battles_survived ?? 0 });
@@ -87,17 +83,21 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     `Core rules allow up to ${LIMITS.MAX_SCARS} battle scars per unit.`);
   const reqCtl = chipList(reqs, [...myReqs], "requisition_id", "unit_requisitions", 99, "");
 
+  const showTally = state.campaign?.scoring_type === "tyrannic_war";
+  const showScars = state.campaign?.show_ooa_scars !== false;
+
   const body = el("div", {},
-    field("Name", name), field("Battlefield role", role), field("Points", pts),
-    field(`XP (cap ${LIMITS.MAX_XP})`, xp), xpWarn, field("Veteran tally", tally),
-    field("Unit composition", comp), field("Enhancements", enhance), field("Notes", notes),
+    field("Name", name), field("Notes", notes),
+    field(`XP (cap ${LIMITS.MAX_XP})`, xp), xpWarn,
+    ...(showTally ? [field("Veteran tally", tally)] : []),
+    field("Unit composition", comp), field("Points", pts), field("Enhancements", enhance),
     el("h3", { class: "form-section" }, "Record"),
     el("div", { class: "grid-2" }, field("Battles played", played), field("Battles survived", survived)),
     el("div", { class: "check-row" },
       el("label", { class: "check" }, destroyed, "Destroyed"),
       el("label", { class: "check" }, active, "Active (on the roster)")),
     el("h3", { class: "form-section" }, "Battle honors"), honorCtl.node,
-    el("h3", { class: "form-section" }, "Battle scars"), scarCtl.node,
+    ...(showScars ? [el("h3", { class: "form-section" }, "Battle scars"), scarCtl.node] : []),
     el("h3", { class: "form-section" }, "Requisitions spent"), reqCtl.node,
     err,
     el("div", { class: "btn-row" },
@@ -116,7 +116,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     err.hidden = true;
     if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
     const row = {
-      name: name.value.trim(), battlefield_role: role.value,
+      name: name.value.trim(),
       points: +pts.value || 0, xp: +xp.value || 0, tyrannic_war_vet_tally: +tally.value || 0,
       unit_composition: comp.value.trim() || null, enhancements: enhance.value.trim() || null,
       notes: notes.value.trim() || null,

@@ -143,6 +143,8 @@ function unitCard(u, honorLinks, scarLinks, honorById, scarById) {
   const hCount = honorLinks.filter((l) => l.unit_id === u.id).length;
   const sCount = scarLinks.filter((l) => l.unit_id === u.id).length;
   const ooa = (u.battles_played ?? 0) - (u.battles_survived ?? 0);
+  const showTally = state.campaign?.scoring_type === "tyrannic_war";
+  const showScars = state.campaign?.show_ooa_scars !== false;
   return el("button", {
     class: "unit-card",
     onclick: () => openUnitModal({ unit: u }),
@@ -152,11 +154,12 @@ function unitCard(u, honorLinks, scarLinks, honorById, scarById) {
       el("span", { class: "unit-pts" }, `${u.points ?? 0} pts`)),
     el("div", { class: "unit-xp" },
       el("span", { class: `rank rank-${rankFor(u.xp ?? 0)}` }, rankName(u.xp ?? 0)),
-      el("span", { class: "xp-num" }, `${u.xp ?? 0} XP · tally ${u.tyrannic_war_vet_tally ?? 0}`)),
+      el("span", { class: "xp-num" },
+        `${u.xp ?? 0} XP${showTally ? ` · tally ${u.tyrannic_war_vet_tally ?? 0}` : ""}`)),
     el("div", { class: "unit-badges" },
       hCount ? el("span", { class: "tag tag-honor" }, `${hCount} honor${hCount > 1 ? "s" : ""}`) : null,
-      sCount ? el("span", { class: "tag tag-scar" }, `${sCount} scar${sCount > 1 ? "s" : ""}`) : null,
-      ooa > 0 ? el("span", { class: "tag tag-ooa" }, `${ooa}× out of action`) : null,
+      showScars && sCount ? el("span", { class: "tag tag-scar" }, `${sCount} scar${sCount > 1 ? "s" : ""}`) : null,
+      showScars && ooa > 0 ? el("span", { class: "tag tag-ooa" }, `${ooa}× out of action`) : null,
       u.is_destroyed ? el("span", { class: "tag tag-dead" }, "Destroyed") : null,
       u.is_active === false ? el("span", { class: "tag tag-muted" }, "Reserve") : null));
 }

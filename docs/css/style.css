@@ -165,6 +165,7 @@ button { font: inherit; }
   font: inherit;
 }
 .input:focus, .select:focus { border-color: var(--brass); outline: none; }
+textarea.input { resize: vertical; }
 .select-sm { padding: 4px 8px; font-size: 13.5px; width: auto; }
 .input-sm { padding: 4px 8px; font-size: 13.5px; width: 70px; }
 .field { display: block; margin-bottom: 14px; }

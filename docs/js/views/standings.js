@@ -87,10 +87,13 @@ export async function render(content) {
     "No alliances recorded."));
 
   content.append(el("h2", { class: "section-title" }, "Forces"));
+  const showScars = state.campaign?.show_ooa_scars !== false;
   content.append(table(
-    ["Force", "Player", "Alliance", "Battles", "W", "D", "L", "VP", "Out of action", "Total XP"],
+    ["Force", "Player", "Alliance", "Battles", "W", "D", "L", "VP",
+      ...(showScars ? ["Out of action"] : []), "Total XP"],
     fStats.map((f) => [
-      f.name, f.player, f.alliance, f.played, f.won, f.drawn, f.lost, f.vp, f.ooa, f.xp,
+      f.name, f.player, f.alliance, f.played, f.won, f.drawn, f.lost, f.vp,
+      ...(showScars ? [f.ooa] : []), f.xp,
     ]),
     "No forces in this crusade yet."));
 }

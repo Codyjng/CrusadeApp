@@ -78,8 +78,34 @@ export async function render(content) {
               `${members.filter((m) => m.alliance_id === a.id).length} player(s)`))))
       : el("p", { class: "muted" }, "No alliances yet."));
 
+  // ---- crusade settings ----
+  const scoring = el("select", { class: "select", onchange: saveSettings },
+    el("option", { value: "standard", selected: (state.campaign?.scoring_type ?? "standard") === "standard" }, "Standard"),
+    el("option", { value: "tyrannic_war", selected: state.campaign?.scoring_type === "tyrannic_war" }, "Tyrannic War"),
+    el("option", { value: "pariah_nexus", selected: state.campaign?.scoring_type === "pariah_nexus" }, "Pariah Nexus"));
+  const ooaScars = el("input", {
+    type: "checkbox", checked: state.campaign?.show_ooa_scars !== false, onchange: saveSettings,
+  });
+  async function saveSettings() {
+    const row = { scoring_type: scoring.value, show_ooa_scars: ooaScars.checked };
+    try {
+      await db.update("campaigns", row, { id: state.campaignId });
+      state.campaign = { ...state.campaign, ...row };
+      const i = state.campaigns.findIndex((c) => c.id === state.campaignId);
+      if (i >= 0) state.campaigns[i] = state.campaign;
+      toast("Crusade settings saved", "ok");
+    } catch (e) { toast(e.message ?? "Could not save settings", "error"); }
+  }
+  const settingsBlock = el("section", { class: "manage-block" },
+    el("h2", { class: "section-title" }, "Crusade settings"),
+    el("div", { class: "grid-2" },
+      el("label", { class: "field" },
+        el("span", { class: "field-label" }, "Scoring type"), scoring),
+      el("label", { class: "check" },
+        ooaScars, "Show out of action and battle scars")));
+
   content.append(el("h1", { class: "page-title" }, "Manage crusade"),
-    phaseBlock, memberBlock, allianceBlock);
+    settingsBlock, phaseBlock, memberBlock, allianceBlock);
 }
 
 // ---------------------------------------------------------------- modals
