@@ -111,8 +111,8 @@ export async function render(content) {
     content.append(el("p", { class: "force-desc" }, force.description));
 
   const groups = {};
-  for (const u of units) (groups[u.battlefield_role ?? "Other"] ??= []).push(u);
-  const roleOrder = ["Character", "Battleline", "Troops", "Elite", "Fast Attack", "Heavy Support", "Other"];
+  for (const u of units) (groups[u.battlefield_role ?? "Units"] ??= []).push(u);
+  const roleOrder = ["Character", "Battleline", "Troops", "Elite", "Fast Attack", "Heavy Support", "Units"];
   const grid = el("div", { class: "unit-grid" });
   for (const role of roleOrder.concat(Object.keys(groups).filter((g) => !roleOrder.includes(g)))) {
     if (!groups[role]) continue;

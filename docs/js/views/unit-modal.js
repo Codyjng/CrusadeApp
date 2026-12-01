@@ -103,6 +103,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     el("div", { class: "btn-row" },
       unit ? el("button", {
         class: "btn btn-danger", onclick: async () => {
+          if (!confirm("Delete this unit permanently? Its honors, scars and battle record are removed with it, and this can't be undone.")) return;
           try { await db.remove("units", { id: unit.id }); closeModal(); toast("Unit deleted", "ok"); rerender(); }
           catch (e) { err.textContent = e.message; err.hidden = false; }
         },
