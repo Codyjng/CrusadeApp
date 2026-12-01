@@ -227,18 +227,17 @@ async function tauBlock(content, tracker, canEdit, force) {
     const planetTable = el("div", { class: "table-wrap" }, el("table", { class: "table" },
       el("thead", {}, el("tr", {},
         el("th", {}, "Planet"), el("th", {}, "Class"), el("th", {}, "Mil"), el("th", {}, "Dip"),
-        el("th", {}, "Status"), el("th", {}, "Supply"), el("th", {}, "Assimilation"), el("th", {}, "Supply effect"), el("th", {}, "Notes"), el("th", {}, ""))),
+        el("th", {}, "Status"), el("th", {}, "Assimilation"), el("th", {}, "Supply effect"), el("th", {}, "Notes"), el("th", {}, "Supply"), el("th", {}, ""))),
       el("tbody", {}, ...planets.map((p) => el("tr", {},
         el("td", { class: "td-lead" }, p.name, p.is_core_world ? el("span", { class: "tag tag-honor" }, "core") : null),
         el("td", {}, tmplName(p.template_id)),
         el("td", {}, p.military_power ?? ""),
         el("td", {}, p.diplomat_power ?? ""),
         el("td", {}, p.razed ? "Razed" : p.assimilated ? "Assimilated" : p.conquered_by_tracker ? "Conquered" : "Unconquered"),
-        el("td", {}, p.added_to_supply_line ? "✓" : ""),
         el("td", {}, truncLine(p.assimilation_abilities)),
         el("td", {}, truncLine(p.supply_line_effect)),
         el("td", {}, noteLine(p)),
-        canEdit
+        el("td", {}, p.added_to_supply_line ? "✓" : ""),        canEdit
           ? el("td", { class: "btn-row" },
               !done(p)
                 ? el("button", {
