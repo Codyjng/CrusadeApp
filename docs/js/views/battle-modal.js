@@ -364,11 +364,6 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
             onclick: () => addRow(null, t.seat),
           }, "+ Add participant")
         : null);
-    const chevron = el("button", {
-      class: "icon-btn team-chevron", type: "button",
-      "aria-label": `Collapse ${t.name}`,
-      onclick: toggle,
-    });
     const toggle = () => {
       if (collapsed.has(t.seat)) {
         collapsed.delete(t.seat);
@@ -382,6 +377,11 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
         chevron.setAttribute("aria-label", `Expand ${t.name}`);
       }
     };
+    const chevron = el("button", {
+      class: "icon-btn team-chevron", type: "button",
+      "aria-label": `Collapse ${t.name}`,
+      onclick: toggle,
+    });
     chevron.innerHTML = CHEVRON_DOWN;
     const head = el("div", { class: "team-head" },
       chevron,
