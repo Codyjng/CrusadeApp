@@ -57,18 +57,19 @@ export async function render(content) {
   for (const s of visible) {
     const art = el("article", { class: "story-section" },
       el("header", { class: "story-head" },
-        el("h2", { class: "story-title" },
-          state.isLeader ? eyeIcon(s.revealed) : null,
-          s.title ?? `Section ${s.section_order}`),
-        el("div", { class: "story-tools" },
-          !s.revealed
-            ? el("span", { class: "tag tag-muted" }, `Hidden until ${phaseName(s.reveal_after_phase)}`)
-            : null,
-          s.updated_at ? el("span", { class: "story-date" }, fmtDate(s.updated_at.slice(0, 10))) : null,
-          state.isLeader && editMode
-            ? el("button", {
-                class: "btn btn-sm btn-ghost", onclick: () => openSectionModal(s, sections),
-              }, "Edit") : null)),
+        el("div", { class: "story-head-main" },
+          el("h2", { class: "story-title" },
+            state.isLeader ? eyeIcon(s.revealed) : null,
+            s.title ?? `Section ${s.section_order}`),
+          el("div", { class: "story-tools" },
+            !s.revealed
+              ? el("span", { class: "tag tag-muted" }, `Hidden until ${phaseName(s.reveal_after_phase)}`)
+              : null,
+            s.updated_at ? el("span", { class: "story-date" }, fmtDate(s.updated_at.slice(0, 10))) : null)),
+        state.isLeader && editMode
+          ? el("button", {
+              class: "btn btn-sm btn-ghost", onclick: () => openSectionModal(s, sections),
+            }, "Edit") : null)),
       s.cover_image_path
         ? el("img", {
             class: "story-cover",

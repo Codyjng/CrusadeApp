@@ -406,15 +406,16 @@ body.modal-open { overflow: hidden; }
   padding: 22px 26px;
 }
 .story-head {
-  display: flex; align-items: baseline; justify-content: space-between;
-  gap: 12px; flex-wrap: wrap;
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 12px;
   margin-bottom: 12px;
 }
+.story-head-main { min-width: 0; }
 .story-title {
   font-family: var(--font-display);
   font-size: 20px; color: var(--bone);
 }
-.story-tools { display: flex; align-items: center; gap: 10px; }
+.story-tools { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .sticky-bar {
   position: sticky; top: 0; z-index: 10;
   background: var(--iron-0);
