@@ -59,8 +59,11 @@ export async function render(content, forceId) {
     return;
   }
 
-  await currenciesBlock(content, tracker, canEdit);
-  await objectivesBlock(content, tracker, canEdit);
+  // T'au run the system war instead of generic objectives and currencies
+  if (normName(faction?.name) !== "t'au empire") {
+    await currenciesBlock(content, tracker, canEdit);
+    await objectivesBlock(content, tracker, canEdit);
+  }
   await factionBlock(content, force, faction, tracker, canEdit);
 }
 
@@ -98,7 +101,7 @@ const normName = (s) => (s ?? "").replace(/[\u2018\u2019]/g, "'").trim().toLower
 
 async function factionBlock(content, force, faction, tracker, canEdit) {
   const name = normName(faction?.name);
-  if (name === "t'au empire") await tauBlock(content, tracker, canEdit);
+  if (name === "t'au empire") await tauBlock(content, tracker, canEdit, force);
   else if (name === "tyranids") await tyranidBlock(content, tracker, canEdit);
   else if (name === "necrons") await necronBlock(content, tracker, canEdit);
   else if (name === "adeptus custodes") await custodesBlock(content, tracker, canEdit);
@@ -138,58 +141,134 @@ async function objectivesBlock(content, tracker, canEdit) {
 }
 
 // ---- T'au Empire: the system war, planet by planet
-async function tauBlock(content, tracker, canEdit) {
-  const [planets, temperaments, templates, targeted, conquered] = await Promise.all([
-    db.select("tau_planets", { order: "name" }),
+const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
+const COMMON_PLANETS = ["Mining", "Civilian", "Military Base", "Agri", "Traders' Hub", "Shrine"];
+const HIGH_VALUE_PLANETS = ["Research", "Fleet Installation", "Political Centre"];
+const rollD6 = () => 1 + Math.floor(Math.random() * 6);
+
+async function tauBlock(content, tracker, canEdit, force) {
+  const [systems, temperaments, templates, targeted, conquered] = await Promise.all([
+    db.select("tau_systems", { eq: { tracker_id: tracker.id }, order: "created_at" }),
     db.select("tau_system_temperaments", { order: "dice_roll" }),
     db.select("tau_planet_templates", { order: "name" }),
-    db.select("tau_planets", { eq: { targeted_by_tracker: tracker.id } }),
-    db.select("tau_planets", { eq: { conquered_by_tracker: tracker.id } }),
+    db.select("tau_planets", { eq: { targeted_by_tracker: tracker.id }, order: "name" }),
+    db.select("tau_planets", { eq: { conquered_by_tracker: tracker.id }, order: "name" }),
   ]);
-  const rows = planets.filter((p) =>
-    p.targeted_by_tracker === tracker.id || p.conquered_by_tracker === tracker.id);
-  const tempName = (id) => temperaments.find((t) => t.id === id)?.name ?? "";
+  const mine = [...targeted, ...conquered.filter((p) => !targeted.some((t) => t.id === p.id))];
+  const active = systems.find((s) => s.is_active) ?? null;
+  const planets = active ? mine.filter((p) => p.system_id === active.id) : [];
+  const strays = mine.filter((p) => !p.system_id);
+  const temp = temperaments.find((t) => t.id === active?.temperament_id);
   const tmplName = (id) => templates.find((t) => t.id === id)?.name ?? "";
-  const mark = (b) => (b ? "✓" : "");
+  const done = (p) => p.assimilated || p.razed;
+  const conqueredCount = planets.filter(done).length;
+  const coreTaken = planets.some((p) => p.is_core_world && done(p));
 
-  content.append(el("section", { class: "manage-block" },
+  const card = el("section", { class: "manage-block" },
     el("div", { class: "manage-head" },
-      el("h2", { class: "section-title" }, "System war"),
+      el("h2", { class: "section-title" }, active ? `Active system: ${active.name}` : "System war"),
+      el("div", { class: "btn-row" },
+        canEdit && active
+          ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openPlanetModal(null, systems, templates, tracker, active) }, "+ Planet")
+          : null,
+        canEdit && !active
+          ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openSystemModal(temperaments, templates, tracker, null) }, "Generate system")
+          : null)));
+
+  if (active) {
+    card.append(
+      el("p", { class: "muted" },
+        temp ? `${temp.name}${temp.description ? ` — ${temp.description}` : ""}` : "No temperament set for this system."),
+      el("p", {}, `${conqueredCount} of ${active.planet_target} planets conquered`),
+      el("div", { class: "tau-points" },
+        pointControl("Diplomat points", active.dip_points, "dip_points", canEdit, active),
+        pointControl("Military points", active.mil_points, "mil_points", canEdit, active)),
+      canEdit && coreTaken
+        ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openSupplyModal(planets, active, tracker, force) }, "Set Up Supply Lines")
+        : null);
+  } else {
+    card.append(el("p", { class: "muted" },
       canEdit
-        ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openPlanetModal(null, temperaments, templates, tracker) }, "+ Planet")
-        : null),
-    rows.length
-      ? el("div", { class: "table-wrap" }, el("table", { class: "table" },
-          el("thead", {}, el("tr", {},
-            el("th", {}, "Planet"), el("th", {}, "System"), el("th", {}, "Temperament"),
-            el("th", {}, "Class"), el("th", {}, "Mil"), el("th", {}, "Dip"),
-            el("th", {}, "Assim."), el("th", {}, "Razed"), el("th", {}, "Supply"), el("th", {}, ""))),
-          el("tbody", {}, ...rows.map((p) => el("tr", {},
-            el("td", { class: "td-lead" }, p.name, p.is_core_world ? el("span", { class: "tag tag-honor" }, "core") : null),
-            el("td", {}, p.system_name ?? ""),
-            el("td", {}, tempName(p.temperament_id)),
-            el("td", {}, tmplName(p.template_id)),
-            el("td", {}, p.military_power ?? ""),
-            el("td", {}, p.diplomat_power ?? ""),
-            el("td", {}, mark(p.assimilated)),
-            el("td", {}, mark(p.razed)),
-            el("td", {}, mark(p.added_to_supply_line)),
-            canEdit
-              ? el("td", {}, el("button", {
-                  class: "btn btn-sm btn-ghost",
-                  onclick: () => openPlanetModal(p, temperaments, templates, tracker),
-                }, "Edit"))
-              : null)))))
-      : el("p", { class: "muted" }, "No planets tracked yet.")));
+        ? "No active system. Generate one to start the conquest: roll a temperament, pick the planet count, and take the worlds one by one."
+        : "No active system yet."));
+  }
+
+  if (active && planets.length) {
+    const coreLocked = (p) => p.is_core_world && !planets.filter((q) => q.id !== p.id).every(done);
+    card.append(el("div", { class: "table-wrap" }, el("table", { class: "table" },
+      el("thead", {}, el("tr", {},
+        el("th", {}, "Planet"), el("th", {}, "Class"), el("th", {}, "Mil"), el("th", {}, "Dip"),
+        el("th", {}, "Status"), el("th", {}, "Supply"), el("th", {}, ""))),
+      el("tbody", {}, ...planets.map((p) => el("tr", {},
+        el("td", { class: "td-lead" }, p.name, p.is_core_world ? el("span", { class: "tag tag-honor" }, "core") : null),
+        el("td", {}, tmplName(p.template_id)),
+        el("td", {}, p.military_power ?? ""),
+        el("td", {}, p.diplomat_power ?? ""),
+        el("td", {}, p.razed ? "Razed" : p.assimilated ? "Assimilated" : "Unconquered"),
+        el("td", {}, p.added_to_supply_line ? "✓" : ""),
+        canEdit
+          ? el("td", { class: "btn-row" },
+              !done(p)
+                ? el("button", {
+                    class: "btn btn-sm btn-primary",
+                    disabled: coreLocked(p),
+                    title: coreLocked(p) ? "The Core World cannot be taken over until every other planet in the system has been brought into the fold." : "",
+                    onclick: () => openTakeoverModal(p, active, tracker),
+                  }, "Take over")
+                : null,
+              el("button", { class: "btn btn-sm btn-ghost", onclick: () => openPlanetModal(p, systems, templates, tracker, active) }, "Edit"))
+          : null)))))
+    );
+  } else if (active) {
+    card.append(el("p", { class: "muted" }, "No planets in this system yet."));
+  }
+  content.append(card);
+
+  if (strays.length) {
+    content.append(el("section", { class: "manage-block" },
+      el("h2", { class: "section-title" }, "Other planets"),
+      el("p", { class: "muted" }, "Planets not linked to a system."),
+      el("div", { class: "table-wrap" }, el("table", { class: "table" },
+        el("thead", {}, el("tr", {},
+          el("th", {}, "Planet"), el("th", {}, "Class"), el("th", {}, "Mil"), el("th", {}, "Dip"), el("th", {}, ""))),
+        el("tbody", {}, ...strays.map((p) => el("tr", {},
+          el("td", { class: "td-lead" }, p.name),
+          el("td", {}, tmplName(p.template_id)),
+          el("td", {}, p.military_power ?? ""),
+          el("td", {}, p.diplomat_power ?? ""),
+          canEdit
+            ? el("td", {}, el("button", { class: "btn btn-sm btn-ghost", onclick: () => openPlanetModal(p, systems, templates, tracker, active) }, "Edit"))
+            : null)))))));
+  }
 }
 
-function openPlanetModal(planet, temperaments, templates, tracker) {
+function pointControl(label, value, field, canEdit, system) {
+  const num = el("span", { class: "tau-point-num" }, String(value ?? 0));
+  const wrap = el("div", { class: "tau-point" },
+    el("span", { class: "tau-point-label" }, label), num);
+  if (!canEdit) return wrap;
+  const set = async (next) => {
+    next = Math.max(0, next);
+    try {
+      await db.update("tau_systems", { [field]: next }, { id: system.id });
+      num.textContent = String(next);
+    } catch (e) { toast(e.message ?? "Could not save", "error"); }
+  };
+  wrap.append(
+    el("button", { class: "btn btn-sm", "aria-label": `decrease ${label}`, onclick: () => set((value ?? 0) - 1) }, "−"),
+    el("button", { class: "btn btn-sm", "aria-label": `increase ${label}`, onclick: () => set((value ?? 0) + 1) }, "+"));
+  return wrap;
+}
+
+function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
   const name = el("input", { class: "input", value: planet?.name ?? "" });
-  const system = el("input", { class: "input", value: planet?.system_name ?? "" });
-  const core = el("input", { type: "checkbox", checked: !!planet?.is_core_world });
-  const temperament = el("select", { class: "select" },
+  const system = el("select", { class: "select" },
     el("option", { value: "" }, "—"),
-    ...temperaments.map((t) => el("option", { value: t.id, selected: t.id === planet?.temperament_id }, t.name)));
+    ...systems.map((s) => el("option", {
+      value: s.id,
+      selected: planet ? s.id === planet.system_id : s.id === activeSystem?.id,
+    }, s.name + (s.is_active ? " (active)" : ""))));
+  const core = el("input", { type: "checkbox", checked: !!planet?.is_core_world });
   const template = el("select", { class: "select" },
     el("option", { value: "" }, "—"),
     ...templates.map((t) => el("option", { value: t.id, selected: t.id === planet?.template_id }, t.name)));
@@ -206,11 +285,10 @@ function openPlanetModal(planet, temperaments, templates, tracker) {
       el("label", { class: "field" }, el("span", { class: "field-label" }, "Planet"), name),
       el("label", { class: "field" }, el("span", { class: "field-label" }, "System"), system)),
     el("div", { class: "grid-2" },
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Temperament"), temperament),
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Class"), template)),
-    el("div", { class: "grid-2" },
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Military power"), mil),
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Diplomat power"), dip)),
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Class"), template),
+      el("div", { class: "grid-2" },
+        el("label", { class: "field" }, el("span", { class: "field-label" }, "Mil"), mil),
+        el("label", { class: "field" }, el("span", { class: "field-label" }, "Dip"), dip))),
     el("div", { class: "grid-2" },
       el("label", { class: "check" }, core, "Core world"),
       el("label", { class: "check" }, assimilated, "Assimilated")),
@@ -233,11 +311,12 @@ function openPlanetModal(planet, temperaments, templates, tracker) {
         onclick: async () => {
           err.hidden = true;
           if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
+          const sys = systems.find((s) => s.id === system.value);
           const row = {
             name: name.value.trim(),
-            system_name: system.value.trim() || null,
+            system_id: system.value || null,
+            system_name: sys?.name ?? null,
             is_core_world: core.checked,
-            temperament_id: temperament.value || null,
             template_id: template.value || null,
             military_power: mil.value.trim() || null,
             diplomat_power: dip.value.trim() || null,
@@ -254,6 +333,165 @@ function openPlanetModal(planet, temperaments, templates, tracker) {
           } catch (e) { err.textContent = e.message; err.hidden = false; }
         },
       }, planet ? "Save" : "Add"))));
+}
+
+function openSystemModal(temperaments, templates, tracker, active) {
+  const name = el("input", { class: "input", value: "New system" });
+  const temperament = el("select", { class: "select" },
+    el("option", { value: "" }, "—"),
+    ...temperaments.map((t) => el("option", { value: t.id }, `${t.dice_roll ?? "?"}. ${t.name}`)));
+  const roll = el("button", { class: "btn btn-sm", type: "button", onclick: () => {
+    const r = rollD6();
+    const t = temperaments.find((x) => x.dice_roll === r);
+    if (t) temperament.value = t.id;
+    toast(`Temperament roll: ${r}`, "ok");
+  } }, "Roll D6");
+  const count = el("select", { class: "select" },
+    el("option", { value: "4", selected: true }, "4 planets"),
+    el("option", { value: "6" }, "6 planets"),
+    el("option", { value: "8" }, "8 planets"));
+  const auto = el("input", { type: "checkbox", checked: true });
+  const err = el("p", { class: "form-error", hidden: true });
+  openModal("Generate new system", el("div", {},
+    el("p", { class: "muted" }, "Roll or pick the inhabitants' temperament, choose how many planets the system holds, and the planets are generated from the type tables with the Core World first. Deterministic temperament modifiers (Warlike, Ideologues, Corrupt, Dictatorship) are applied to the generated powers."),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "System name"), name),
+    el("div", { class: "grid-2" },
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Temperament"), temperament),
+      el("div", { class: "field" }, el("span", { class: "field-label" }, "Roll"), roll)),
+    el("div", { class: "grid-2" },
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Planets"), count),
+      el("label", { class: "check" }, auto, "Generate planets automatically")),
+    err,
+    el("div", { class: "btn-row" },
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", {
+        class: "btn btn-primary",
+        onclick: async () => {
+          err.hidden = true;
+          if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
+          try {
+            if (active) await db.update("tau_systems", { is_active: false }, { id: active.id });
+            const created = await db.insert("tau_systems", {
+              tracker_id: tracker.id,
+              name: name.value.trim(),
+              temperament_id: temperament.value || null,
+              planet_target: +count.value,
+              dip_points: 0,
+              mil_points: 0,
+              is_active: true,
+            });
+            const sys = created[0];
+            if (auto.checked) {
+              const t = temperaments.find((x) => x.id === temperament.value);
+              const tname = (t?.name ?? "").toLowerCase();
+              for (let i = 0; i < +count.value; i++) {
+                const isCore = i === 0;
+                const first = rollD6();
+                const second = rollD6();
+                const typeName = first <= 4
+                  ? COMMON_PLANETS[second - 1]
+                  : HIGH_VALUE_PLANETS[Math.ceil(second / 2) - 1];
+                const tmpl = templates.find((x) => normName(x.name) === normName(typeName));
+                let mil = tmpl?.military_power ?? null;
+                let dip = tmpl?.diplomat_power ?? null;
+                if (tname.includes("warlike") && mil != null) mil += 1;
+                if (tname.includes("ideologues") && dip != null) dip += 1;
+                if (isCore && tname.includes("corrupt") && dip != null) dip += 2;
+                if (isCore && tname.includes("dictatorship") && mil != null) mil += 2;
+                await db.insert("tau_planets", {
+                  name: `${sys.name} ${ROMAN[i]}`,
+                  system_id: sys.id,
+                  system_name: sys.name,
+                  is_core_world: isCore,
+                  template_id: tmpl?.id ?? null,
+                  military_power: mil != null ? String(mil) : null,
+                  diplomat_power: dip != null ? String(dip) : null,
+                  targeted_by_tracker: tracker.id,
+                });
+              }
+            }
+            closeModal(); toast(`System "${sys.name}" generated`, "ok");
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
+          } catch (e) { err.textContent = e.message; err.hidden = false; }
+        },
+      }, "Generate"))));
+}
+
+function openTakeoverModal(planet, system, tracker) {
+  const dip = +planet.diplomat_power || 0;
+  const mil = +planet.military_power || 0;
+  const haveDip = system.dip_points ?? 0;
+  const haveMil = system.mil_points ?? 0;
+  const method = el("select", { class: "select" },
+    el("option", { value: "diplomatic", selected: haveDip >= dip },
+      `Diplomatic (needs ${dip} Dip, you have ${haveDip})`),
+    el("option", { value: "military", selected: haveDip < dip && haveMil >= mil },
+      `Military (needs ${mil} Mil, you have ${haveMil}; D6 1-3 razes the planet)`));
+  const err = el("p", { class: "form-error", hidden: true });
+  openModal(`Take over ${planet.name}`, el("div", {},
+    el("p", { class: "muted" }, "A takeover spends the matching points from the active system. Remember to apply the planet's assimilation abilities."),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Method"), method),
+    err,
+    el("div", { class: "btn-row" },
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", {
+        class: "btn btn-primary",
+        onclick: async () => {
+          err.hidden = true;
+          if (method.value === "diplomatic") {
+            if (haveDip < dip) { err.textContent = `You need ${dip} Diplomat points but have ${haveDip}.`; err.hidden = false; return; }
+            try {
+              await db.update("tau_systems", { dip_points: haveDip - dip }, { id: system.id });
+              await db.update("tau_planets", { assimilated: true, conquered_by_tracker: tracker.id }, { id: planet.id });
+              closeModal(); toast(`${planet.name} assimilated`, "ok");
+              window.dispatchEvent(new HashChangeEvent("hashchange"));
+            } catch (e) { err.textContent = e.message; err.hidden = false; }
+          } else {
+            if (haveMil < mil) { err.textContent = `You need ${mil} Military points but have ${haveMil}.`; err.hidden = false; return; }
+            const roll = rollD6();
+            const razed = roll <= 3;
+            try {
+              await db.update("tau_systems", { mil_points: haveMil - mil }, { id: system.id });
+              await db.update("tau_planets", { assimilated: true, razed, conquered_by_tracker: tracker.id }, { id: planet.id });
+              closeModal();
+              toast(`${planet.name} taken over (D6 rolled ${roll}${razed ? ", planet razed" : ""})`, razed ? "error" : "ok");
+              window.dispatchEvent(new HashChangeEvent("hashchange"));
+            } catch (e) { err.textContent = e.message; err.hidden = false; }
+          }
+        },
+      }, "Confirm"))));
+}
+
+function openSupplyModal(planets, system, tracker, force) {
+  const options = planets.filter((p) => !p.razed);
+  if (!options.length) { toast("No planet can join the supply lines: razed worlds cannot be selected.", "error"); return; }
+  const rp = force?.requisition_points ?? 0;
+  const pick = el("select", { class: "select" },
+    ...options.map((p) => el("option", { value: p.id, selected: p.is_core_world },
+      `${p.name}${p.is_core_world ? " (core, 1RP)" : " (2RP)"}`)));
+  const cost = () => (options.find((p) => p.id === pick.value)?.is_core_world ? 1 : 2);
+  const err = el("p", { class: "form-error", hidden: true });
+  openModal("Set Up Supply Lines", el("div", {},
+    el("p", { class: "muted" }, `Select the planet to incorporate into your supply lines; its Supply Line Effect takes effect. You have ${rp}RP. After this purchase, generate a new system (points reset to 0).`),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Planet"), pick),
+    err,
+    el("div", { class: "btn-row" },
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", {
+        class: "btn btn-primary",
+        onclick: async () => {
+          err.hidden = true;
+          const c = cost();
+          if (rp < c) { err.textContent = `This costs ${c}RP but the force has ${rp}RP.`; err.hidden = false; return; }
+          try {
+            await db.update("forces", { requisition_points: rp - c }, { id: force.id });
+            await db.update("tau_planets", { added_to_supply_line: true }, { id: pick.value });
+            await db.update("tau_systems", { is_active: false }, { id: system.id });
+            closeModal(); toast(`Supply lines set up for ${c}RP. Generate a new system.`, "ok");
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
+          } catch (e) { err.textContent = e.message; err.hidden = false; }
+        },
+      }, `Purchase (${c}RP)`))));
 }
 
 // ---- Tyranids: worlds moving through invasion, predation, consumption

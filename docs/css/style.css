@@ -910,3 +910,22 @@ th.sortable::after {
 }
 th.sort-asc::after { content: "▲"; }
 th.sort-desc::after { content: "▼"; }
+
+.tau-points {
+  display: flex;
+  gap: 28px;
+  flex-wrap: wrap;
+  margin: 10px 0 14px;
+}
+.tau-point {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tau-point-label { font-size: 13px; color: var(--muted); }
+.tau-point-num {
+  font-size: 20px;
+  font-weight: 600;
+  min-width: 26px;
+  text-align: center;
+}
