@@ -35,17 +35,25 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
   const allianceOfForce = Object.fromEntries(
     forces.map((f) => [f.id, members.find((m) => m.player_id === f.player_id)?.alliance_id ?? null]));
 
-  let battle = null, existingParts = [], existingAgendas = [];
+  let battle = null, existingParts = [], existingAgendas = [], existingSpends = [];
   if (battleId) {
     battle = (await db.select("battles", { eq: { id: battleId } }))[0];
     existingParts = await db.select("battle_participants", { eq: { battle_id: battleId } });
     existingAgendas = existingParts.length
       ? await db.select("participant_agendas", { in: { participant_id: existingParts.map((p) => p.id) } })
       : [];
+    existingSpends = await db.select("requisition_spends", { eq: { battle_id: battleId } });
   }
+  const reqs = await db.select("requisitions", { order: "name" });
+  const units = forces.length
+    ? await db.select("units", { in: { force_id: forces.map((f) => f.id) } })
+    : [];
+  const unitReqs = units.length
+    ? await db.select("unit_requisitions", { in: { unit_id: units.map((u) => u.id) } })
+    : [];
 
   const isLeaderMode = mode === "leader" || state.isLeader;
-  const rows = []; // {forceSel, resultSel, vp, agendaChecks, existing}
+  const rows = []; // {forceSel, resultSel, vp, agendaChecks, spends, existing, removed}
 
   const name = el("input", { class: "input", value: battle?.name ?? "", placeholder: "Battle name (optional)" });
   const phase = el("select", { class: "select" },
@@ -119,22 +127,105 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
     };
     forceSel.addEventListener("change", drawAgendas);
     drawAgendas();
+
+    // requisition points: the force's current balance, this battle's spends
+    // as removable chips (removing one refunds the RP), and a builder for new
+    // spends that can attach the requisition to a unit from the force's OoB
+    const spends = existingSpends
+      .filter((s) => s.force_id === part?.force_id)
+      .map((s) => ({ ...s, existing: true }));
+    const rpDelta = () => spends.reduce((n, s) =>
+      n + (s._removed ? (s._new ? 0 : s.amount) : (s._new ? -s.amount : 0)), 0);
+    const rpBalance = el("span", { class: "rp-balance" });
+    const spendChips = el("div", { class: "spend-chips" });
+    const drawRp = () => {
+      const f = forces.find((x) => x.id === forceSel.value);
+      rpBalance.textContent = `${(f?.requisition_points ?? 0) + rpDelta()} RP`;
+      spendChips.innerHTML = "";
+      for (const s of spends) {
+        if (s._removed) continue;
+        const r = reqs.find((x) => x.id === s.requisition_id);
+        const u = units.find((x) => x.id === s.unit_id);
+        spendChips.append(el("span", { class: "chip", title: s.note ?? "" },
+          `${r?.name ?? s.note ?? "Custom spend"} (${s.amount} RP)${u ? ` → ${u.name}` : ""}`,
+          el("button", {
+            class: "chip-x", type: "button", "aria-label": "Remove spend",
+            title: "Remove and refund the RP",
+            onclick: () => { s._removed = true; drawRp(); },
+          }, "×")));
+      }
+    };
+    forceSel.addEventListener("change", drawRp);
+    const openSpendBuilder = () => {
+      const f = forces.find((x) => x.id === forceSel.value);
+      if (!f) return;
+      const balance = (f.requisition_points ?? 0) + rpDelta();
+      const reqSel = el("select", { class: "select" },
+        el("option", { value: "" }, "Custom spend (set the amount)…"),
+        ...reqs.map((r) => el("option", { value: r.id }, `${r.name} (${r.cost} RP)`)));
+      const amount = el("input", { class: "input", type: "number", min: "1", placeholder: "RP cost" });
+      reqSel.addEventListener("change", () => {
+        const r = reqs.find((x) => x.id === reqSel.value);
+        if (r) amount.value = r.cost;
+      });
+      const unitSel = el("select", { class: "select" },
+        el("option", { value: "" }, "Attach to unit (optional)…"),
+        ...units.filter((u) => u.force_id === f.id).map((u) => el("option", { value: u.id }, u.name)));
+      const note = el("input", { class: "input", placeholder: "Note (optional)" });
+      const berr = el("p", { class: "form-error", hidden: true });
+      const ov = overlayModal("Spend requisition points", el("div", {},
+        el("p", { class: "muted" }, `${f.name} has ${balance} RP to spend.`),
+        field("Requisition", reqSel),
+        el("div", { class: "grid-2" }, field("Cost (RP)", amount), field("Unit", unitSel)),
+        field("Note", note),
+        berr,
+        el("div", { class: "btn-row" },
+          el("button", { class: "btn", type: "button", onclick: () => ov.remove() }, "Cancel"),
+          el("button", {
+            class: "btn btn-primary", type: "button",
+            onclick: () => {
+              berr.hidden = true;
+              const amt = +amount.value || 0;
+              if (amt <= 0) { berr.textContent = "Enter an RP cost."; berr.hidden = false; return; }
+              if (amt > balance) { berr.textContent = `Only ${balance} RP available.`; berr.hidden = false; return; }
+              if (unitSel.value && reqSel.value) {
+                const dup = spends.some((s) => !s._removed
+                  && s.unit_id === unitSel.value && s.requisition_id === reqSel.value)
+                  || unitReqs.some((ur) => ur.unit_id === unitSel.value && ur.requisition_id === reqSel.value);
+                if (dup) { berr.textContent = "That unit already has that requisition."; berr.hidden = false; return; }
+              }
+              spends.push({
+                requisition_id: reqSel.value || null, unit_id: unitSel.value || null,
+                amount: amt, note: note.value.trim() || null, _new: true,
+              });
+              drawRp();
+              ov.remove();
+            },
+          }, "Add spend"))));
+    };
+    const rpRow = el("div", { class: "rp-row" },
+      el("span", { class: "rp-label" }, "Requisition points: ", rpBalance),
+      el("button", { class: "btn btn-sm", type: "button", onclick: openSpendBuilder }, "+ Spend RP"),
+      spendChips);
+    drawRp();
+
+    const row = { forceSel, resultSel, vp, agendaChecks, spends, existing: part, removed: false };
+    rows.push(row);
     const removeBtn = el("button", {
       class: "icon-btn", type: "button", "aria-label": "Remove participant",
       onclick: () => {
         const ov = overlayModal("Remove participant", el("div", {},
           el("p", {}, "Are you sure you want to delete this participant?"),
           el("div", { class: "btn-row" },
-            el("button", { class: "btn", onclick: () => ov.remove() }, "Cancel"),
-            el("button", { class: "btn btn-danger", onclick: () => { ov.remove(); rowEl.remove(); } }, "Delete"))));
+            el("button", { class: "btn", type: "button", onclick: () => ov.remove() }, "Cancel"),
+            el("button", { class: "btn btn-danger", type: "button", onclick: () => { ov.remove(); row.removed = true; rowEl.remove(); } }, "Delete"))));
       },
     });
     removeBtn.innerHTML = TRASH_ICON;
     const rowEl = el("div", { class: "part-row" },
       el("div", { class: "part-main" }, forceSel, resultSel, vp,
         (!battleId || isLeaderMode) ? removeBtn : null),
-      agendaSearch, agendaList);
-    rows.push({ forceSel, resultSel, vp, agendaChecks, existing: part });
+      agendaSearch, agendaList, rpRow);
     partRows.append(rowEl);
   };
 
@@ -167,6 +258,7 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
   async function save() {
     err.hidden = true;
     const parts = rows
+      .filter((r) => !r.removed)
       .map((r) => ({
         force_id: r.forceSel.value,
         result: r.resultSel.value || null,
@@ -178,6 +270,25 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
     if (!parts.length) { err.textContent = "Add at least one participant."; err.hidden = false; return; }
     const dupes = parts.map((p) => p.force_id).filter((v, i, a) => a.indexOf(v) !== i);
     if (dupes.length) { err.textContent = "Each force can appear only once."; err.hidden = false; return; }
+
+    // requisition points: the net change per force from this battle's spends
+    // (a removed participant's saved spends are deleted and refunded)
+    const rpDeltas = {};
+    for (const r of rows) {
+      if (!r.forceSel.value) continue;
+      const d = r.spends.reduce((n, s) => {
+        if (r.removed) return s._removed && !s._new ? n + s.amount : n;
+        return n + (s._removed ? (s._new ? 0 : s.amount) : (s._new ? -s.amount : 0));
+      }, 0);
+      if (d) rpDeltas[r.forceSel.value] = (rpDeltas[r.forceSel.value] ?? 0) + d;
+    }
+    for (const [fid, d] of Object.entries(rpDeltas)) {
+      const f = forces.find((x) => x.id === fid);
+      if (d < 0 && (f?.requisition_points ?? 0) + d < 0) {
+        err.textContent = `${f?.name ?? "That force"} doesn't have enough requisition points.`;
+        err.hidden = false; return;
+      }
+    }
 
     const battleRow = {
       campaign_phase_id: phase.value, table_size: size.value,
@@ -205,6 +316,38 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
         await db.remove("participant_agendas", { participant_id: pid });
         if (agendaIds.length)
           await db.insert("participant_agendas", agendaIds.map((a) => ({ participant_id: pid, agenda_id: a, completed: true })));
+      }
+      // write the spends, then move each force's requisition_points by its
+      // delta; a unit-attached spend also writes the unit_requisitions link
+      for (const r of rows) {
+        if (!r.forceSel.value) continue;
+        for (const s of r.spends) {
+          if (s._removed && !s._new) {
+            await db.remove("requisition_spends", { id: s.id });
+            if (s.unit_id && s.requisition_id) {
+              try { await db.remove("unit_requisitions", { unit_id: s.unit_id, requisition_id: s.requisition_id }); } catch { /* link already gone */ }
+            }
+          } else if (!s._removed && s._new && !r.removed) {
+            await db.insert("requisition_spends", {
+              force_id: r.forceSel.value, battle_id: bid,
+              unit_id: s.unit_id || null, requisition_id: s.requisition_id || null,
+              amount: s.amount, note: s.note || null,
+              spent_on: battleRow.battle_date || null, created_by: state.me.id,
+            });
+            if (s.unit_id && s.requisition_id) {
+              try {
+                await db.insert("unit_requisitions", {
+                  unit_id: s.unit_id, requisition_id: s.requisition_id,
+                  purchased_on: battleRow.battle_date || null,
+                });
+              } catch { /* unit already has it */ }
+            }
+          }
+        }
+      }
+      for (const [fid, d] of Object.entries(rpDeltas)) {
+        const f = (await db.select("forces", { eq: { id: fid } }))[0];
+        await db.update("forces", { requisition_points: (f.requisition_points ?? 0) + d }, { id: fid });
       }
       closeModal();
       toast(battleId ? "Battle saved" : "Battle created", "ok");

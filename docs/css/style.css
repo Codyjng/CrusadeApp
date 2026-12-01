@@ -502,6 +502,13 @@ body.modal-open { overflow: hidden; }
 }
 .btn-link:hover { color: var(--bone); }
 
+.rp-row { margin-top: 10px; display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.rp-label { font-size: 13px; color: var(--bone-dim); }
+.rp-balance { color: var(--brass-bright); font-weight: 500; }
+.rp-field { margin: 0 0 6px; font-size: 13px; color: var(--bone-dim); }
+.spend-chips { display: flex; flex-wrap: wrap; gap: 4px; flex-basis: 100%; }
+.spend-chips:empty { display: none; }
+
 /* ------------------------------------------------------------- story */
 .story-list { display: flex; flex-direction: column; gap: 26px; max-width: 74ch; margin: 0 auto; }
 .story-section {

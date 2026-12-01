@@ -96,7 +96,14 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     `Core rules allow up to ${LIMITS.MAX_HONORS} battle honors per unit.`, () => updateCp());
   const scarCtl = chipList(scars, [...myScars], "scar_id", "unit_battle_scars", LIMITS.MAX_SCARS,
     `Core rules allow up to ${LIMITS.MAX_SCARS} battle scars per unit.`, () => updateCp());
-  const reqCtl = chipList(reqs, [...myReqs], "requisition_id", "unit_requisitions", 99, "");
+  // attaching a requisition costs the force RP; removing one refunds it
+  const reqCost = (id) => reqs.find((r) => r.id === id)?.cost ?? 0;
+  const reqDelta = () => reqCtl.links.reduce((n, l) =>
+    n + (l._removed ? (l._new ? 0 : reqCost(l.requisition_id))
+        : (l._new ? -reqCost(l.requisition_id) : 0)), 0);
+  const rpOut = el("span", { class: "rp-balance" }, `${force?.requisition_points ?? 0} RP`);
+  const updateRp = () => { rpOut.textContent = `${(force?.requisition_points ?? 0) + reqDelta()} RP`; };
+  const reqCtl = chipList(reqs, [...myReqs], "requisition_id", "unit_requisitions", 99, "", updateRp);
 
   // read-only crusade points: honor CP − scar CP (titanic units use the
   // titanic values; honors are +1, relics +2/+3, scars −1, all doubled if titanic)
@@ -172,7 +179,9 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
       el("label", { class: "check" }, titanic, "Titanic")),
     el("h3", { class: "form-section" }, "Battle honors"), honorCtl.node,
     ...(showScars ? [el("h3", { class: "form-section" }, "Battle scars"), scarCtl.node] : []),
-    el("h3", { class: "form-section" }, "Requisitions spent"), reqCtl.node,
+    el("h3", { class: "form-section" }, "Requisitions spent"),
+    el("p", { class: "rp-field" }, "Force requisition points: ", rpOut),
+    reqCtl.node,
     err,
     el("div", { class: "btn-row" },
       unit ? el("button", {
@@ -203,6 +212,15 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
       err.hidden = false; return;
     }
     try {
+      // requisition points: deduct for newly attached requisitions, refund
+      // removed ones, checked against the force's current balance first
+      let freshForce = null;
+      const dRp = reqDelta();
+      if (dRp !== 0) {
+        freshForce = (await db.select("forces", { eq: { id: force.id } }))[0];
+        if ((freshForce.requisition_points ?? 0) + dRp < 0)
+          throw new Error(`${freshForce.name} doesn't have enough requisition points for that.`);
+      }
       let uid = unit?.id;
       if (unit) await db.update("units", row, { id: unit.id });
       else {
@@ -218,6 +236,8 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
           else if (!l._removed && l._new) await db.insert(ctl.table, { unit_id: uid, [ctl.key]: l[ctl.key] });
         }
       }
+      if (dRp !== 0)
+        await db.update("forces", { requisition_points: (freshForce.requisition_points ?? 0) + dRp }, { id: force.id });
       closeModal();
       toast(unit ? "Unit saved" : "Unit added", "ok");
       rerender();
