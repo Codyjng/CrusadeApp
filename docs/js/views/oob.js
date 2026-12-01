@@ -109,11 +109,15 @@ export async function render(content) {
   if (force.description)
     content.append(el("p", { class: "force-desc" }, force.description));
 
-  // force rollups: crusade points = XP + honor CP − scar CP, active units only
-  const unitCp = (u) =>
-    (u.xp ?? 0)
-    + honorLinks.filter((l) => l.unit_id === u.id).reduce((n, l) => n + (honorById[l.honor_id]?.crusade_points ?? 0), 0)
-    - scarLinks.filter((l) => l.unit_id === u.id).reduce((n, l) => n + (scarById[l.scar_id]?.crusade_points ?? 0), 0);
+  // force rollups: crusade points = honor CP − scar CP (titanic units use the
+  // titanic values), active units only
+  const unitCp = (u) => {
+    const hCp = honorLinks.filter((l) => l.unit_id === u.id)
+      .reduce((n, l) => n + ((u.is_titanic ? honorById[l.honor_id]?.crusade_points_titanic : honorById[l.honor_id]?.crusade_points) ?? 0), 0);
+    const sCp = scarLinks.filter((l) => l.unit_id === u.id)
+      .reduce((n, l) => n + ((u.is_titanic ? scarById[l.scar_id]?.crusade_points_titanic : scarById[l.scar_id]?.crusade_points) ?? 0), 0);
+    return hCp + sCp;
+  };
   const activeUnits = units.filter((u) => u.is_active !== false);
   const supplyUsed = activeUnits.reduce((n, u) => n + (u.points ?? 0), 0);
   const crusadePoints = activeUnits.reduce((n, u) => n + unitCp(u), 0);
@@ -158,9 +162,10 @@ function rankName(xp) {
 function unitCard(u, honorLinks, scarLinks, honorById, scarById) {
   const hCount = honorLinks.filter((l) => l.unit_id === u.id).length;
   const sCount = scarLinks.filter((l) => l.unit_id === u.id).length;
-  const cp = (u.xp ?? 0)
-    + honorLinks.filter((l) => l.unit_id === u.id).reduce((n, l) => n + (honorById[l.honor_id]?.crusade_points ?? 0), 0)
-    - scarLinks.filter((l) => l.unit_id === u.id).reduce((n, l) => n + (scarById[l.scar_id]?.crusade_points ?? 0), 0);
+  const cp = honorLinks.filter((l) => l.unit_id === u.id)
+      .reduce((n, l) => n + ((u.is_titanic ? honorById[l.honor_id]?.crusade_points_titanic : honorById[l.honor_id]?.crusade_points) ?? 0), 0)
+    + scarLinks.filter((l) => l.unit_id === u.id)
+      .reduce((n, l) => n + ((u.is_titanic ? scarById[l.scar_id]?.crusade_points_titanic : scarById[l.scar_id]?.crusade_points) ?? 0), 0);
   const ooa = (u.battles_played ?? 0) - (u.battles_survived ?? 0);
   const showTally = state.campaign?.scoring_type === "tyrannic_war";
   const showScars = state.campaign?.show_ooa_scars !== false;

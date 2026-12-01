@@ -28,6 +28,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
   const survived = el("input", { class: "input", type: "number", value: unit?.battles_survived ?? 0 });
   const destroyed = el("input", { type: "checkbox", checked: !!unit?.is_destroyed });
   const active = el("input", { type: "checkbox", checked: unit?.is_active !== false });
+  const titanic = el("input", { type: "checkbox", checked: !!unit?.is_titanic });
 
   const xpWarn = el("p", { class: "rule-warn", hidden: true });
   const syncXp = () => {
@@ -84,17 +85,22 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     `Core rules allow up to ${LIMITS.MAX_SCARS} battle scars per unit.`, () => updateCp());
   const reqCtl = chipList(reqs, [...myReqs], "requisition_id", "unit_requisitions", 99, "");
 
-  // live crusade-point readout: XP + honor CP − scar CP
+  // live crusade-point readout: honor CP − scar CP (titanic units use the
+  // titanic values; honors are +1, relics +2/+3, scars −1, all doubled if titanic)
   const cpReadout = el("p", { class: "cp-readout" });
   function updateCp() {
+    const isTitanic = titanic.checked;
     const honorCp = honorCtl.links.filter((l) => !l._removed)
-      .reduce((n, l) => n + (honors.find((h) => h.id === l.honor_id)?.crusade_points ?? 0), 0);
+      .reduce((n, l) => n + ((isTitanic
+        ? honors.find((h) => h.id === l.honor_id)?.crusade_points_titanic
+        : honors.find((h) => h.id === l.honor_id)?.crusade_points) ?? 0), 0);
     const scarCp = scarCtl.links.filter((l) => !l._removed)
-      .reduce((n, l) => n + (scars.find((s) => s.id === l.scar_id)?.crusade_points ?? 0), 0);
-    const xpVal = +xp.value || 0;
-    cpReadout.textContent = `Crusade points: ${xpVal + honorCp - scarCp} (XP ${xpVal} + honors ${honorCp} − scars ${scarCp})`;
+      .reduce((n, l) => n + ((isTitanic
+        ? scars.find((s) => s.id === l.scar_id)?.crusade_points_titanic
+        : scars.find((s) => s.id === l.scar_id)?.crusade_points) ?? 0), 0);
+    cpReadout.textContent = `Crusade points: ${honorCp + scarCp} (honors ${honorCp} − scars ${-scarCp}${isTitanic ? ", titanic" : ""})`;
   }
-  xp.addEventListener("input", updateCp);
+  titanic.addEventListener("change", updateCp);
   updateCp();
 
   const showTally = state.campaign?.scoring_type === "tyrannic_war";
@@ -109,7 +115,8 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     el("div", { class: "grid-2" }, field("Battles played", played), field("Battles survived", survived)),
     el("div", { class: "check-row" },
       el("label", { class: "check" }, destroyed, "Destroyed"),
-      el("label", { class: "check" }, active, "Active (on the roster)")),
+      el("label", { class: "check" }, active, "Active (on the roster)"),
+      el("label", { class: "check" }, titanic, "Titanic")),
     el("h3", { class: "form-section" }, "Battle honors"), honorCtl.node,
     ...(showScars ? [el("h3", { class: "form-section" }, "Battle scars"), scarCtl.node] : []),
     el("h3", { class: "form-section" }, "Requisitions spent"), reqCtl.node,
@@ -136,7 +143,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
       unit_composition: comp.value.trim() || null, enhancements: enhance.value.trim() || null,
       notes: notes.value.trim() || null,
       battles_played: +played.value || 0, battles_survived: +survived.value || 0,
-      is_destroyed: destroyed.checked, is_active: active.checked,
+      is_destroyed: destroyed.checked, is_active: active.checked, is_titanic: titanic.checked,
     };
     if ((+played.value || 0) < (+survived.value || 0)) {
       err.textContent = "Battles survived can't exceed battles played.";
@@ -148,7 +155,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
       else {
         const created = await db.insert("units", {
           ...row, force_id: force.id, player_id: force.player_id, faction_id: force.faction_id,
-          is_titanic: false, is_character: false, can_gain_xp: true,
+          is_character: false, can_gain_xp: true,
         });
         uid = created[0].id;
       }
