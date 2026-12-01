@@ -160,7 +160,11 @@ async function tauBlock(content, tracker, canEdit, force) {
   const mine = [...targeted, ...conquered.filter((p) => !targeted.some((t) => t.id === p.id))];
   const active = systems.find((s) => s.is_active) ?? null;
   const tmplName = (id) => templates.find((t) => t.id === id)?.name ?? "";
-  const done = (p) => p.assimilated || p.razed;
+  const done = (p) => p.assimilated || p.razed || p.conquered_by_tracker;
+  const noteLine = (p) => {
+    const line = (p.notes ?? "").split("\n").find((l) => l.trim()) ?? "";
+    return line.length > 40 ? `${line.slice(0, 40)}…` : line;
+  };
 
   // Faction currency — always the first section on the page
   content.append(el("section", { class: "manage-block" },
@@ -206,14 +210,15 @@ async function tauBlock(content, tracker, canEdit, force) {
     const planetTable = el("div", { class: "table-wrap" }, el("table", { class: "table" },
       el("thead", {}, el("tr", {},
         el("th", {}, "Planet"), el("th", {}, "Class"), el("th", {}, "Mil"), el("th", {}, "Dip"),
-        el("th", {}, "Status"), el("th", {}, "Supply"), el("th", {}, ""))),
+        el("th", {}, "Status"), el("th", {}, "Supply"), el("th", {}, "Notes"), el("th", {}, ""))),
       el("tbody", {}, ...planets.map((p) => el("tr", {},
         el("td", { class: "td-lead" }, p.name, p.is_core_world ? el("span", { class: "tag tag-honor" }, "core") : null),
         el("td", {}, tmplName(p.template_id)),
         el("td", {}, p.military_power ?? ""),
         el("td", {}, p.diplomat_power ?? ""),
-        el("td", {}, p.razed ? "Razed" : p.assimilated ? "Assimilated" : "Unconquered"),
+        el("td", {}, p.razed ? "Razed" : p.assimilated ? "Assimilated" : p.conquered_by_tracker ? "Conquered" : "Unconquered"),
         el("td", {}, p.added_to_supply_line ? "✓" : ""),
+        el("td", {}, noteLine(p)),
         canEdit
           ? el("td", { class: "btn-row" },
               !done(p)
@@ -227,20 +232,24 @@ async function tauBlock(content, tracker, canEdit, force) {
               el("button", { class: "btn btn-sm btn-ghost", onclick: () => openPlanetModal(p, systems, templates, tracker, s) }, "Edit"))
           : null)))));
 
+    const planetHead = el("div", { class: "manage-head" },
+      el("h3", { class: "section-title" }, "Planets"),
+      canEdit
+        ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openPlanetModal(null, systems, templates, tracker, s) }, "+ Planet")
+        : null);
+
     body.append(
       el("p", { class: "muted" },
         sTemp ? `${sTemp.name}${sTemp.description ? ` — ${sTemp.description}` : ""}` : "No temperament set for this system.",
         sTemp && manualTemp(sTemp) ? el("br", {}) : null,
         sTemp && manualTemp(sTemp) ? "Note: Manually handle this effect" : null),
+      planetHead,
       planets.length
         ? planetTable
         : el("p", { class: "muted" }, "No planets in this system yet."),
-      canEdit
+      canEdit && coreTaken
         ? el("div", { class: "btn-row" },
-            el("button", { class: "btn btn-sm btn-primary", onclick: () => openPlanetModal(null, systems, templates, tracker, s) }, "+ Planet"),
-            coreTaken
-              ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openSupplyModal(planets, s, tracker, force) }, "Set Up Supply Lines")
-              : null)
+            el("button", { class: "btn btn-sm btn-primary", onclick: () => openSupplyModal(planets, s, tracker, force) }, "Set Up Supply Lines"))
         : null);
 
     systemsBlock.append(row, body);
