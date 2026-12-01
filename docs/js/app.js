@@ -1,6 +1,6 @@
 // App shell: session, routing, crusade selection, permissions.
 import { initDb, db } from "./db.js";
-import { el, $, toast } from "./ui.js";
+import { el, $, toast, openModal, closeModal } from "./ui.js";
 import * as login from "./views/login.js";
 import * as oob from "./views/oob.js";
 import * as battles from "./views/battles.js";
@@ -34,27 +34,14 @@ export async function loadUserData() {
   if (mine.length) {
     state.me = mine[0];
   } else {
-    // TEMPORARY: claim a player row the leader added before this account
-    // existed (matched by contact email or name), otherwise create one.
-    // Remove this matching block once every player is assigned to their
-    // account; the create_player_trigger.sql trigger is the permanent path.
-    const email = user.email ?? "";
-    const local = email.split("@")[0].toLowerCase();
-    const unlinked = (await db.select("players"))
-      .filter((p) => !p.supabase_user_id
-        && ((p.contact ?? "").trim().toLowerCase() === email.toLowerCase()
-          || (p.name ?? "").trim().toLowerCase() === local));
-    if (unlinked.length) {
-      await db.update("players", { supabase_user_id: user.id }, { id: unlinked[0].id });
-      state.me = { ...unlinked[0], supabase_user_id: user.id };
-    } else {
-      const created = await db.insert("players", {
-        name: user.email?.split("@")[0] ?? "New Player",
-        supabase_user_id: user.id,
-        is_organizer: false,
-      });
-      state.me = created[0];
-    }
+    // The create_player_trigger.sql trigger normally creates the players row
+    // on signup; this fallback covers accounts that predate it.
+    const created = await db.insert("players", {
+      name: user.email?.split("@")[0] ?? "New Player",
+      supabase_user_id: user.id,
+      is_organizer: false,
+    });
+    state.me = created[0];
   }
   state.isOrganizer = !!state.me.is_organizer;
   state.members = await db.select("campaign_members", { eq: { player_id: state.me.id } });
@@ -78,6 +65,58 @@ export async function selectCampaign(id) {
     state.myMember?.role === "leader";
   if (id) localStorage.setItem("crusade.currentCampaign", id);
   else localStorage.removeItem("crusade.currentCampaign");
+}
+
+// Organizer-only: found a new crusade with yourself as its leader. Creates
+// the campaign, its first alliance, your leader membership and Phase 1.
+function openNewCrusadeModal() {
+  const name = el("input", { class: "input", placeholder: "Crusade name" });
+  const scoring = el("select", { class: "select" },
+    el("option", { value: "standard" }, "Standard (core rules)"),
+    el("option", { value: "tyrannic_war" }, "Tyrannic War"),
+    el("option", { value: "pariah_nexus" }, "Pariah Nexus"));
+  const desc = el("textarea", { class: "input", rows: 3, placeholder: "Description (optional)" });
+  const alliance = el("input", { class: "input", value: "Defenders", placeholder: "First alliance name" });
+  const err = el("p", { class: "form-error", hidden: true });
+  openModal("New crusade", el("div", {},
+    el("p", { class: "muted" }, "You become this crusade's leader. Add a second alliance and your players from the Manage page afterwards."),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Name"), name),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Scoring type"), scoring),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Description"), desc),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "First alliance"), alliance),
+    err,
+    el("div", { class: "btn-row" },
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", {
+        class: "btn btn-primary",
+        onclick: async () => {
+          err.hidden = true;
+          if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
+          if (!alliance.value.trim()) { err.textContent = "Every crusade needs at least one alliance."; err.hidden = false; return; }
+          try {
+            const created = await db.insert("campaigns", {
+              name: name.value.trim(),
+              description: desc.value.trim() || null,
+              scoring_type: scoring.value,
+              leader_player_id: state.me.id,
+            });
+            const cid = created[0].id;
+            const allianceRow = await db.insert("alliances", { name: alliance.value.trim() });
+            await db.insert("campaign_alliances", { campaign_id: cid, alliance_id: allianceRow[0].id, seat: 1 });
+            await db.insert("campaign_members", {
+              campaign_id: cid, player_id: state.me.id, alliance_id: allianceRow[0].id, role: "leader",
+            });
+            await db.insert("campaign_phases", {
+              campaign_id: cid, phase: 1, name: "Phase 1", campaign_type: scoring.value,
+            });
+            closeModal();
+            toast("Crusade created", "ok");
+            await loadUserData();
+            await selectCampaign(cid);
+            render();
+          } catch (e) { err.textContent = e.message; err.hidden = false; }
+        },
+      }, "Create crusade")));
 }
 
 export function navigate(hash) {
@@ -141,6 +180,12 @@ async function render() {
       ...state.campaigns.map((c) =>
         el("option", { value: c.id, selected: c.id === state.campaignId }, c.name)),
       state.campaigns.length === 0 ? el("option", {}, "No crusades yet") : null),
+    state.isOrganizer
+      ? el("button", {
+          class: "btn btn-sm btn-primary",
+          onclick: () => openNewCrusadeModal(),
+        }, "+ New crusade")
+      : null,
     state.isLeader
       ? el("button", {
           class: "btn btn-sm btn-ghost",

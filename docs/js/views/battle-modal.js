@@ -26,21 +26,25 @@ const SIZES = ["Incursion", "Strike Force", "Onslaught"];
 const RESULTS = ["win", "loss", "draw"];
 
 export async function openBattleModal({ mode = "player", battleId = null } = {}) {
-  const [phases, forces, members, agendas] = await Promise.all([
+  const [phases, forces, members, agendas, blessings] = await Promise.all([
     db.select("campaign_phases", { eq: { campaign_id: state.campaignId }, order: "phase" }),
     db.select("forces", { eq: { campaign_id: state.campaignId }, order: "name" }),
     db.select("campaign_members", { eq: { campaign_id: state.campaignId } }),
     db.select("agendas", { order: "name" }),
+    db.select("blessings", { order: "name" }),
   ]);
   const allianceOfForce = Object.fromEntries(
     forces.map((f) => [f.id, members.find((m) => m.player_id === f.player_id)?.alliance_id ?? null]));
 
-  let battle = null, existingParts = [], existingAgendas = [], existingSpends = [];
+  let battle = null, existingParts = [], existingAgendas = [], existingBlessings = [], existingSpends = [];
   if (battleId) {
     battle = (await db.select("battles", { eq: { id: battleId } }))[0];
     existingParts = await db.select("battle_participants", { eq: { battle_id: battleId } });
     existingAgendas = existingParts.length
       ? await db.select("participant_agendas", { in: { participant_id: existingParts.map((p) => p.id) } })
+      : [];
+    existingBlessings = existingParts.length
+      ? await db.select("participant_blessings", { in: { participant_id: existingParts.map((p) => p.id) } })
       : [];
     existingSpends = await db.select("requisition_spends", { eq: { battle_id: battleId } });
   }
@@ -129,6 +133,53 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
     forceSel.addEventListener("change", drawAgendas);
     drawAgendas();
 
+    // searchable blessing picker: same pattern as agendas, scoped to the
+    // force's faction (null = any army) and this crusade's type (null = any)
+    const blessingChecks = blessings.map((b) => ({
+      id: b.id, name: b.name, faction_id: b.faction_id, crusade_type: b.crusade_type,
+      description: b.description,
+      checked: !!(part && existingBlessings.some((eb) => eb.participant_id === part.id && eb.blessing_id === b.id)),
+    }));
+    const blessingSearch = el("input", {
+      class: "input agenda-search", type: "search",
+      placeholder: "Search blessings…",
+      oninput: () => drawBlessings(),
+    });
+    const blessingList = el("div", { class: "agenda-list" });
+    const blessingRow = (b, selected) => el("div", { class: `agenda-row${selected ? " is-selected" : ""}` },
+      el("button", {
+        class: "agenda-row-name", type: "button",
+        title: selected ? "Click to remove" : "Click to add",
+        onclick: () => { b.checked = !b.checked; drawBlessings(); },
+      }, selected ? "✓ " : "+ ", b.name),
+      b.description
+        ? el("button", {
+            class: "btn-link agenda-info-link", type: "button",
+            onclick: () => overlayModal(b.name, el("div", { class: "agenda-info" }, el("p", {}, b.description))),
+          }, "info")
+        : null);
+    const drawBlessings = () => {
+      const force = forces.find((f) => f.id === forceSel.value);
+      const q = blessingSearch.value.trim().toLowerCase();
+      const allowed = (c) => (!c.faction_id || c.faction_id === force?.faction_id)
+        && (!c.crusade_type || c.crusade_type === state.campaign?.scoring_type);
+      blessingList.innerHTML = "";
+      const selected = blessingChecks.filter((c) => c.checked);
+      blessingList.append(...selected.map((c) => blessingRow(c, true)));
+      const shown = blessingChecks.filter((c) => !c.checked && allowed(c)
+        && (!q || c.name.toLowerCase().includes(q)));
+      if (shown.length) {
+        blessingList.append(el("div", { class: "agenda-results-label" },
+          q ? "Search results" : "All blessings"));
+        blessingList.append(...shown.map((c) => blessingRow(c, false)));
+      } else if (!selected.length) {
+        blessingList.append(el("p", { class: "muted agenda-empty" },
+          force ? "No blessings available for this force." : "Select a force to see its blessings."));
+      }
+    };
+    forceSel.addEventListener("change", drawBlessings);
+    drawBlessings();
+
     // requisition points: the force's current balance, this battle's spends
     // as removable chips (removing one refunds the RP), and a builder for new
     // spends that can attach the requisition to a unit from the force's OoB
@@ -210,7 +261,7 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
       spendChips);
     drawRp();
 
-    const row = { forceSel, resultSel, vp, agendaChecks, spends, existing: part, removed: false };
+    const row = { forceSel, resultSel, vp, agendaChecks, blessingChecks, spends, existing: part, removed: false };
     rows.push(row);
     const removeBtn = el("button", {
       class: "icon-btn", type: "button", "aria-label": "Remove participant",
@@ -226,7 +277,7 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
     const rowEl = el("div", { class: "part-row" },
       el("div", { class: "part-main" }, forceSel, resultSel, vp,
         (!battleId || isLeaderMode) ? removeBtn : null),
-      agendaSearch, agendaList, rpRow);
+      agendaSearch, agendaList, blessingSearch, blessingList, rpRow);
     partRows.append(rowEl);
   };
 
@@ -265,6 +316,7 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
         result: r.resultSel.value || null,
         score_points: r.vp.value === "" ? null : +r.vp.value,
         agendaIds: r.agendaChecks.filter((c) => c.checked).map((c) => c.id),
+        blessingIds: r.blessingChecks.filter((c) => c.checked).map((c) => c.id),
         existing: r.existing,
       }))
       .filter((p) => p.force_id);
@@ -305,7 +357,7 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
         bid = created[0].id;
       }
       for (const p of parts) {
-        const { agendaIds, existing, ...clean } = p;
+        const { agendaIds, blessingIds, existing, ...clean } = p;
         let pid;
         if (existing) {
           await db.update("battle_participants", clean, { id: existing.id });
@@ -317,6 +369,9 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
         await db.remove("participant_agendas", { participant_id: pid });
         if (agendaIds.length)
           await db.insert("participant_agendas", agendaIds.map((a) => ({ participant_id: pid, agenda_id: a, completed: true })));
+        await db.remove("participant_blessings", { participant_id: pid });
+        if (blessingIds.length)
+          await db.insert("participant_blessings", blessingIds.map((b) => ({ participant_id: pid, blessing_id: b })));
       }
       // write the spends, then move each force's requisition_points by its
       // delta; a unit-attached spend also writes the unit_requisitions link
