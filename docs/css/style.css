@@ -411,6 +411,10 @@ body.modal-open { overflow: hidden; }
   margin-bottom: 12px;
 }
 .story-head-main { min-width: 0; }
+.story-side {
+  display: flex; flex-direction: column; align-items: flex-end;
+  gap: 6px; flex: none;
+}
 .story-title {
   font-family: var(--font-display);
   font-size: 20px; color: var(--bone);

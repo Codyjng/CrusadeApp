@@ -59,17 +59,20 @@ export async function render(content) {
       el("header", { class: "story-head" },
         el("div", { class: "story-head-main" },
           el("h2", { class: "story-title" },
-            state.isLeader ? eyeIcon(s.revealed) : null,
             s.title ?? `Section ${s.section_order}`),
           el("div", { class: "story-tools" },
             !s.revealed
               ? el("span", { class: "tag tag-muted" }, `Hidden until ${phaseName(s.reveal_after_phase)}`)
               : null,
             s.updated_at ? el("span", { class: "story-date" }, fmtDate(s.updated_at.slice(0, 10))) : null)),
-        state.isLeader && editMode
-          ? el("button", {
-              class: "btn btn-sm btn-ghost", onclick: () => openSectionModal(s, sections),
-            }, "Edit") : null)),
+        state.isLeader
+          ? el("div", { class: "story-side" },
+              state.isLeader && editMode
+                ? el("button", {
+                    class: "btn btn-sm btn-ghost", onclick: () => openSectionModal(s, sections),
+                  }, "Edit") : null,
+              eyeIcon(s.revealed))
+          : null),
       s.cover_image_path
         ? el("img", {
             class: "story-cover",
@@ -104,6 +107,11 @@ function openSectionModal(section, sections) {
     "aria-label": "Section text", spellcheck: "true",
   });
   editor.innerHTML = section?.content_html ?? "";
+  // leave an empty line to type on, even when the section is all images
+  const lastEl = editor.lastElementChild;
+  if (!lastEl || !(lastEl.tagName === "P" && lastEl.textContent.trim() === "" && !lastEl.querySelector("img"))) {
+    editor.insertAdjacentHTML("beforeend", "<p><br></p>");
+  }
   const cmd = (command, value = null) => {
     editor.focus();
     document.execCommand(command, false, value);
