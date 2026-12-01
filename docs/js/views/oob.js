@@ -80,12 +80,13 @@ export async function render(content) {
     : myForces[0].id;
 
   const units = await db.select("units", { eq: { force_id: forceId }, order: "name" });
-  const [honors, scars, honorLinks, scarLinks, factions] = await Promise.all([
+  const [honors, scars, honorLinks, scarLinks, factions, myParts] = await Promise.all([
     db.select("battle_honors"),
     db.select("battle_scars"),
     db.select("unit_battle_honors", { in: { unit_id: units.map((u) => u.id) } }),
     db.select("unit_battle_scars", { in: { unit_id: units.map((u) => u.id) } }),
     db.select("factions"),
+    db.select("battle_participants", { eq: { force_id: forceId } }),
   ]);
   const force = myForces.find((f) => f.id === forceId);
   const faction = factions.find((f) => f.id === force.faction_id);
@@ -125,6 +126,9 @@ export async function render(content) {
   const activeUnits = units.filter((u) => u.is_active !== false);
   const supplyUsed = activeUnits.reduce((n, u) => n + (u.points ?? 0), 0);
   const crusadePoints = activeUnits.reduce((n, u) => n + unitCp(u), 0);
+  // battles won / played come from this force's battle results, not a stored counter
+  const battlesWon = myParts.filter((p) => p.result === "win").length;
+  const battlesPlayed = myParts.filter((p) => p.result).length;
   const statCard = (num, label) => el("div", { class: "stat-card" },
     el("span", { class: "stat-num" }, String(num)),
     el("span", { class: "stat-label" }, label));
@@ -132,7 +136,7 @@ export async function render(content) {
     statCard(`${supplyUsed} / ${force.supply_limit ?? 0}`, "Supply used / limit"),
     statCard(`${force.requisition_points ?? 0}`, "Requisition points"),
     statCard(`${crusadePoints}`, "Crusade points"),
-    statCard(`${force.battles_won ?? 0} / ${force.total_battles ?? 0}`, "Battles won / played")));
+    statCard(`${battlesWon} / ${battlesPlayed}`, "Battles won / played")));
 
   const groups = {};
   for (const u of units) (groups[u.battlefield_role ?? "Units"] ??= []).push(u);
