@@ -341,8 +341,13 @@ export async function render(content) {
   };
   const rebuildGrid = () => {
     let shown = units;
-    if (unitFilter.search)
-      shown = shown.filter((u) => (u.name ?? "").toLowerCase().includes(unitFilter.search.toLowerCase()));
+    if (unitFilter.search) {
+      const q = unitFilter.search.toLowerCase();
+      shown = shown.filter((u) => [
+        u.name, u.battlefield_role, u.enhancements, u.unit_composition, u.notes,
+        u.points, u.xp,
+      ].some((v) => String(v ?? "").toLowerCase().includes(q)));
+    }
     if (unitFilter.active === "active") shown = shown.filter((u) => u.is_active);
     if (unitFilter.active === "reserve") shown = shown.filter((u) => !u.is_active);
     if (unitFilter.sort) {
