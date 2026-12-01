@@ -6,6 +6,10 @@ import { openBattleModal } from "./battle-modal.js";
 import { openUnitModal } from "./unit-modal.js";
 import { openCopyUnits } from "./copy-units.js";
 
+// Units section view: "cards" or "list", remembered per browser
+let unitView = "cards";
+try { unitView = localStorage.getItem("crusade.unitView") ?? "cards"; } catch {}
+
 export async function render(content) {
   if (!state.campaignId) {
     content.append(el("div", { class: "empty" },
@@ -133,12 +137,36 @@ export async function render(content) {
   const groups = {};
   for (const u of units) (groups[u.battlefield_role ?? "Units"] ??= []).push(u);
   const roleOrder = ["Character", "Battleline", "Troops", "Elite", "Fast Attack", "Heavy Support", "Units"];
+  const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+  const setView = (v) => {
+    unitView = v;
+    try { localStorage.setItem("crusade.unitView", v); } catch {}
+    rerender();
+  };
+  const viewToggle = el("div", { class: "view-toggle" },
+    el("button", {
+      class: `view-btn${unitView === "cards" ? " active" : ""}`,
+      onclick: () => setView("cards"),
+    }, "Cards"),
+    el("button", {
+      class: `view-btn${unitView === "list" ? " active" : ""}`,
+      onclick: () => setView("list"),
+    }, "List"));
   const grid = el("div", { class: "unit-grid" });
+  let togglePlaced = false;
   for (const role of roleOrder.concat(Object.keys(groups).filter((g) => !roleOrder.includes(g)))) {
     if (!groups[role]) continue;
-    grid.append(el("h3", { class: "unit-role" }, role));
-    grid.append(el("div", { class: "unit-cards" },
-      ...groups[role].map((u) => unitCard(u, honorLinks, scarLinks, honorById, scarById))));
+    // the Cards/List toggle sits on the right side of the "Units" heading
+    // (or the first heading when every unit carries a battlefield role)
+    const showToggle = role === "Units" || (!togglePlaced && !groups.Units);
+    if (showToggle) togglePlaced = true;
+    grid.append(el("div", { class: "unit-role-head" },
+      el("h3", { class: "unit-role" }, role),
+      showToggle ? viewToggle : null));
+    grid.append(unitView === "list"
+      ? unitList(groups[role], honorLinks, scarLinks, honorById, scarById)
+      : el("div", { class: "unit-cards" },
+          ...groups[role].map((u) => unitCard(u, honorLinks, scarLinks, honorById, scarById))));
   }
   content.append(units.length ? grid : el("p", { class: "muted" }, "No units yet. Add your first unit to build the Order of Battle."));
 }
@@ -186,6 +214,44 @@ function unitCard(u, honorLinks, scarLinks, honorById, scarById) {
       showScars && ooa > 0 ? el("span", { class: "tag tag-ooa" }, `${ooa}× out of action`) : null,
       u.is_destroyed ? el("span", { class: "tag tag-dead" }, "Destroyed") : null,
       u.is_active === false ? el("span", { class: "tag tag-muted" }, "Reserve") : null));
+}
+
+// compact list view for a group of units; rows open the unit modal
+function unitList(rows, honorLinks, scarLinks, honorById, scarById) {
+  const showScars = state.campaign?.show_ooa_scars !== false;
+  const cpOf = (u) =>
+    honorLinks.filter((l) => l.unit_id === u.id)
+      .reduce((n, l) => n + ((u.is_titanic ? honorById[l.honor_id]?.crusade_points_titanic : honorById[l.honor_id]?.crusade_points) ?? 0), 0)
+    + scarLinks.filter((l) => l.unit_id === u.id)
+      .reduce((n, l) => n + ((u.is_titanic ? scarById[l.scar_id]?.crusade_points_titanic : scarById[l.scar_id]?.crusade_points) ?? 0), 0);
+  const statusOf = (u) => {
+    if (u.is_destroyed) return "Destroyed";
+    if (u.is_active === false) return "Reserve";
+    return rankName(u.xp ?? 0);
+  };
+  return el("table", { class: "unit-table" },
+    el("thead", {}, el("tr", {},
+      el("th", {}, "Name"),
+      el("th", {}, "XP"),
+      el("th", {}, "CP"),
+      el("th", {}, "Points"),
+      el("th", {}, "Honors"),
+      showScars ? el("th", {}, "Scars") : null,
+      el("th", {}, "Status"))),
+    el("tbody", {}, ...rows.map((u) => {
+      const hCount = honorLinks.filter((l) => l.unit_id === u.id).length;
+      const sCount = scarLinks.filter((l) => l.unit_id === u.id).length;
+      const ooa = (u.battles_played ?? 0) - (u.battles_survived ?? 0);
+      const status = statusOf(u) + (showScars && ooa > 0 && !u.is_destroyed ? ` · ${ooa}× OOA` : "");
+      return el("tr", { onclick: () => openUnitModal({ unit: u }) },
+        el("td", { class: "unit-table-name" }, u.name),
+        el("td", {}, String(u.xp ?? 0)),
+        el("td", {}, String(cpOf(u))),
+        el("td", {}, String(u.points ?? 0)),
+        el("td", {}, String(hCount)),
+        showScars ? el("td", {}, String(sCount)) : null,
+        el("td", { class: u.is_destroyed ? "unit-table-dead" : "" }, status));
+    })));
 }
 
 export async function openForceModal(force = null) {
