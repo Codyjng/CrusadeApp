@@ -102,7 +102,7 @@ async function currenciesBlock(content, tracker) {
 }
 
 // -------------------------------------------------- faction-specific tables
-// Faction names in the database use curly apostrophes ("Tâ€™au Empire"), so
+// Faction names in the database use curly apostrophes ("T’au Empire"), so
 // matching is done on a normalized name, never on the raw string.
 const normName = (s) => (s ?? "").replace(/[\u2018\u2019]/g, "'").trim().toLowerCase();
 
@@ -179,18 +179,18 @@ async function tauBlock(content, tracker, canEdit, force) {
   const done = (p) => p.assimilated || p.razed || p.conquered_by_tracker;
   const truncLine = (text) => {
     const line = (text ?? "").split("\n").find((l) => l.trim()) ?? "";
-    return line.length > 40 ? `${line.slice(0, 40)}â€¦` : line;
+    return line.length > 40 ? `${line.slice(0, 40)}…` : line;
   };
   const noteLine = (p) => truncLine(p.notes);
 
-  // Faction currency â€” always the first section on the page
+  // Faction currency — always the first section on the page
   content.append(el("section", { class: "manage-block" },
     el("h2", { class: "section-title" }, "Faction currency"),
     el("div", { class: "tau-points" },
       pointControl("Diplomat points", active?.dip_points ?? 0, "dip_points", canEdit, active),
       pointControl("Military points", active?.mil_points ?? 0, "mil_points", canEdit, active))));
 
-  // Systems â€” one collapsible row per system, planets inside the expanded row
+  // Systems — one collapsible row per system, planets inside the expanded row
   const systemsBlock = el("section", { class: "manage-block" },
     el("div", { class: "manage-head" },
       el("h2", { class: "section-title" }, "Systems"),
@@ -216,11 +216,11 @@ async function tauBlock(content, tracker, canEdit, force) {
       : "";
 
     // collapsible row: caret + name + temperament + progress, Edit beside it
-    const caret = el("span", { class: "tau-caret" }, open ? "â–¾" : "â–¸");
+    const caret = el("span", { class: "tau-caret" }, open ? "▾" : "▸");
     const row = el("div", { class: "tau-system-row" },
       el("button", {
         class: "tau-system-head",
-        onclick: () => { body.hidden = !body.hidden; caret.textContent = body.hidden ? "â–¸" : "â–¾"; },
+        onclick: () => { body.hidden = !body.hidden; caret.textContent = body.hidden ? "▸" : "▾"; },
       },
         caret,
         el("span", { class: "tau-system-name" }, s.name),
@@ -246,7 +246,7 @@ async function tauBlock(content, tracker, canEdit, force) {
         el("td", {}, truncLine(p.assimilation_abilities)),
         el("td", {}, truncLine(p.supply_line_effect)),
         el("td", {}, noteLine(p)),
-        el("td", {}, p.added_to_supply_line ? "âœ“" : ""),        canEdit
+        el("td", {}, p.added_to_supply_line ? "✓" : ""),        canEdit
           ? el("td", { class: "btn-row" },
               !done(p)
                 ? el("button", {
@@ -267,7 +267,7 @@ async function tauBlock(content, tracker, canEdit, force) {
 
     body.append(
       el("p", { class: "muted" },
-        sTemp ? `${sTemp.name}${sTemp.description ? ` â€” ${sTemp.description}` : ""}` : "No temperament set for this system.",
+        sTemp ? `${sTemp.name}${sTemp.description ? ` — ${sTemp.description}` : ""}` : "No temperament set for this system.",
         sTemp && manualTemp(sTemp) ? el("br", {}) : null,
         sTemp && manualTemp(sTemp) ? "Note: Manually handle this effect" : null),
       planetHead,
@@ -296,7 +296,7 @@ function pointControl(label, value, field, canEdit, system) {
     } catch (e) { toast(e.message ?? "Could not save", "error"); }
   };
   wrap.append(
-    el("button", { class: "btn btn-sm", "aria-label": `decrease ${label}`, onclick: () => set((value ?? 0) - 1) }, "âˆ’"),
+    el("button", { class: "btn btn-sm", "aria-label": `decrease ${label}`, onclick: () => set((value ?? 0) - 1) }, "−"),
     el("button", { class: "btn btn-sm", "aria-label": `increase ${label}`, onclick: () => set((value ?? 0) + 1) }, "+"));
   return wrap;
 }
@@ -403,7 +403,7 @@ function openWorldEditModal(w) {
 function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
   const name = el("input", { class: "input", value: planet?.name ?? "" });
   const system = el("select", { class: "select" },
-    el("option", { value: "" }, "â€”"),
+    el("option", { value: "" }, "—"),
     ...systems.map((s) => el("option", {
       value: s.id,
       selected: planet ? s.id === planet.system_id : s.id === activeSystem?.id,
@@ -419,7 +419,7 @@ function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
     if (!assimAbilities.value.trim()) assimAbilities.value = t.assimilation_abilities ?? "";
     if (!supplyEffect.value.trim()) supplyEffect.value = t.supply_line_effect ?? "";
   } },
-    el("option", { value: "" }, "â€”"),
+    el("option", { value: "" }, "—"),
     ...templates.map((t) => el("option", { value: t.id, selected: t.id === planet?.template_id }, t.name)));
   const roll = el("button", { class: "btn btn-sm", type: "button", onclick: () => {
     const first = rollD6();
@@ -517,7 +517,7 @@ function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
 function openSystemModal(temperaments, templates, tracker, active, editing) {
   const name = el("input", { class: "input", value: editing?.name ?? "New system" });
   const temperament = el("select", { class: "select" },
-    el("option", { value: "" }, "â€”"),
+    el("option", { value: "" }, "—"),
     ...temperaments.map((t) => el("option", { value: t.id }, `${t.dice_roll ?? "?"}. ${t.name}`)));
   if (editing) temperament.value = editing.temperament_id ?? "";
   const roll = el("button", { class: "btn btn-sm", type: "button", onclick: () => {
@@ -778,23 +778,23 @@ function tyranidWorldRow(w, tracker, canEdit, biomassCur, battlesCur) {
 
   // the world being devoured starts expanded; devoured worlds start collapsed
   const body = el("div", { class: "tau-system-body", hidden: isDone });
-  const caret = el("span", { class: "tau-caret" }, isDone ? "â–¸" : "â–¾");
+  const caret = el("span", { class: "tau-caret" }, isDone ? "▸" : "▾");
   const head = el("button", {
     class: "tau-system-head",
-    onclick: () => { body.hidden = !body.hidden; caret.textContent = body.hidden ? "â–¸" : "â–¾"; },
+    onclick: () => { body.hidden = !body.hidden; caret.textContent = body.hidden ? "▸" : "▾"; },
   },
     caret,
     el("span", { class: "tau-system-name" }, w.name),
     el("span", { class: "tau-system-temp" }, w.world_type ?? ""),
     el("span", { class: "tau-system-progress" },
-      isDone ? `Devoured ${w.devoured_on ?? ""}` : `Stage ${stageIdx + 1} of 3 Â· ${stage.name}`));
+      isDone ? `Devoured ${w.devoured_on ?? ""}` : `Stage ${stageIdx + 1} of 3 · ${stage.name}`));
 
   body.append(el("div", { class: "tyr-stages" },
     ...TYRANID_STAGES.map((s, i) => el("span", {
       class: "tyr-stage"
         + (isDone || i < stageIdx ? " done" : "")
         + (!isDone && i === stageIdx ? " current" : ""),
-    }, (isDone || i < stageIdx ? "âœ“ " : "") + s.name))));
+    }, (isDone || i < stageIdx ? "✓ " : "") + s.name))));
 
   if (!isDone) {
     body.append(el("div", {},
@@ -1044,7 +1044,7 @@ async function custodesBlock(content, tracker, canEdit) {
             el("td", { class: "td-lead" }, e.name),
             el("td", {}, e.kind ?? ""),
             el("td", {}, e.description ?? ""),
-            el("td", {}, e.is_active ? "âœ“" : ""),
+            el("td", {}, e.is_active ? "✓" : ""),
             canEdit
               ? el("td", {}, el("button", {
                   class: "btn btn-sm btn-ghost", onclick: () => openEndeavourModal(e, tracker),
