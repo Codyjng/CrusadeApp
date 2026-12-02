@@ -166,8 +166,18 @@ const MANUAL_TEMPS = ["prideful", "trade contacts"];
 const manualTemp = (t) => MANUAL_TEMPS.some((m) => (t?.name ?? "").toLowerCase().includes(m));
 
 function rulesExplainer(items) {
-  return el("ul", { class: "rules-explainer" },
-    ...items.map((t) => el("li", {}, t)));
+  const body = el("div", { class: "rules-explainer-body" },
+    el("ul", { class: "rules-explainer" },
+      ...items.map((t) => el("li", {}, t))));
+  const caret = el("span", { class: "tau-caret" }, "\u25B8");
+  const head = el("button", {
+    class: "rules-explainer-head",
+    onclick: () => {
+      const open = body.classList.toggle("open");
+      caret.textContent = open ? "\u25BE" : "\u25B8";
+    },
+  }, caret, el("span", {}, "How it works"));
+  return el("div", { class: "rules-explainer-wrap" }, head, body);
 }
 async function tauBlock(content, tracker, canEdit, force) {
   const [systems, temperaments, templates, targeted, conquered] = await Promise.all([
@@ -187,7 +197,16 @@ async function tauBlock(content, tracker, canEdit, force) {
   };
   const noteLine = (p) => truncLine(p.notes);
 
-  // Faction currency
+
+
+  // Faction currency — always the first section on the page
+  content.append(el("section", { class: "manage-block" },
+    el("h2", { class: "section-title" }, "Faction currency"),
+    el("div", { class: "tau-points" },
+      pointControl("Diplomat points", active?.dip_points ?? 0, "dip_points", canEdit, active),
+      pointControl("Military points", active?.mil_points ?? 0, "mil_points", canEdit, active))));
+
+  // How it works
   content.append(rulesExplainer([
     "Your force assimilates one star system at a time. Generate it by rolling the inhabitants' temperament on a D6, choosing 4, 6 or 8 planets, then rolling each planet's type (first D6: 1-4 Common planets, 5-6 High-value planets).",
     "The first planet you generate is the system's Core World: it cannot be attacked until every other planet in the system has been brought into the fold.",
@@ -196,13 +215,6 @@ async function tauBlock(content, tracker, canEdit, force) {
     "Taking a planet triggers its Assimilation Abilities. On a military takeover roll a D6: on 1-3 the planet is razed and can never be selected for the Set Up Supply Lines Requisition.",
     "Once a whole system is assimilated, pick one of its planets and use Set Up Supply Lines (1RP) to gain its Supply Line Effect while you assimilate the next system.",
   ]));
-
-  // Faction currency — always the first section on the page
-  content.append(el("section", { class: "manage-block" },
-    el("h2", { class: "section-title" }, "Faction currency"),
-    el("div", { class: "tau-points" },
-      pointControl("Diplomat points", active?.dip_points ?? 0, "dip_points", canEdit, active),
-      pointControl("Military points", active?.mil_points ?? 0, "mil_points", canEdit, active))));
 
   // Systems — one collapsible row per system, planets inside the expanded row
   const systemsBlock = el("section", { class: "manage-block" },

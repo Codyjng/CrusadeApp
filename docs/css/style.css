@@ -1164,3 +1164,33 @@ button.necron-check:hover { border-color: var(--moss); }
   line-height: 1.55;
 }
 .rules-explainer li + li { margin-top: 6px; }
+
+
+.rules-explainer-wrap {
+  margin: 4px 0 14px;
+}
+.rules-explainer-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: none;
+  color: var(--bone-dim);
+  cursor: pointer;
+  font-size: 13px;
+  padding: 6px 0;
+  text-align: left;
+}
+.rules-explainer-head:hover {
+  color: var(--bone);
+}
+.rules-explainer-body {
+  display: none;
+}
+.rules-explainer-body.open {
+  display: block;
+}
+.rules-explainer-body .rules-explainer {
+  margin: 4px 0 0;
+}
