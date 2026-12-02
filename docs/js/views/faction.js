@@ -165,6 +165,10 @@ const tmplMatch = (a, b) => {
 const MANUAL_TEMPS = ["prideful", "trade contacts"];
 const manualTemp = (t) => MANUAL_TEMPS.some((m) => (t?.name ?? "").toLowerCase().includes(m));
 
+function rulesExplainer(items) {
+  return el("ul", { class: "rules-explainer" },
+    ...items.map((t) => el("li", {}, t)));
+}
 async function tauBlock(content, tracker, canEdit, force) {
   const [systems, temperaments, templates, targeted, conquered] = await Promise.all([
     db.select("tau_systems", { eq: { tracker_id: tracker.id }, order: "created_at" }),
@@ -182,6 +186,16 @@ async function tauBlock(content, tracker, canEdit, force) {
     return line.length > 40 ? `${line.slice(0, 40)}…` : line;
   };
   const noteLine = (p) => truncLine(p.notes);
+
+  // Faction currency
+  content.append(rulesExplainer([
+    "Your force assimilates one star system at a time. Generate it by rolling the inhabitants' temperament on a D6, choosing 4, 6 or 8 planets, then rolling each planet's type (first D6: 1-4 Common planets, 5-6 High-value planets).",
+    "The first planet you generate is the system's Core World: it cannot be attacked until every other planet in the system has been brought into the fold.",
+    "Each time you win a battle you may take over one unconquered planet: a diplomatic takeover spends Diplomat points equal to the planet's Diplomat Power, a military takeover spends Military points equal to its Military Power.",
+    "Agendas earn Diplomat and Military points. Both reset to 0 whenever you generate a new star system.",
+    "Taking a planet triggers its Assimilation Abilities. On a military takeover roll a D6: on 1-3 the planet is razed and can never be selected for the Set Up Supply Lines Requisition.",
+    "Once a whole system is assimilated, pick one of its planets and use Set Up Supply Lines (1RP) to gain its Supply Line Effect while you assimilate the next system.",
+  ]));
 
   // Faction currency — always the first section on the page
   content.append(el("section", { class: "manage-block" },
@@ -743,6 +757,13 @@ async function tyranidBlock(content, tracker, canEdit) {
     rows.length
       ? null
       : el("p", { class: "muted" }, "No worlds tracked yet. Generate the first world to begin the devouring."));
+  block.append(rulesExplainer([
+    "The Swarm devours one world at a time. Generate a world by rolling its type on a D6 (1-2 Industrial, 3-4 Rural, 5-6 Hive); the type sets the Biomass and Battles Played targets for every stage.",
+    "Devouring runs through three stages: Invasion, Predation, then Consumption. Biomass targets are cumulative across stages, while the Battles Played tally resets at each stage.",
+    "Winning a battle earns 1 Biomass; losing one costs 1 (never below 0).",
+    "Each stage has a Requisition you can buy once per world: Vanguard Adaptation, Infestation and Guard and Consume, at 1RP each.",
+    "Completing Consumption devours the world. Spend the Biomass you harvested on Biogenesis upgrades, and earn Crusade Badges at 1, 3 and 5 worlds devoured.",
+  ]));
   for (const w of rows) block.append(...tyranidWorldRow(w, tracker, canEdit, biomassCur, battlesCur));
   content.append(block);
 }
@@ -987,6 +1008,12 @@ async function necronBlock(content, tracker, canEdit) {
       allIn
         ? "Master System abilities are available: using one removes D3 allocated points, which you can win back by completing Awakening Agendas again."
         : "Allocate all three to unlock the Master System abilities."));
+  block.append(rulesExplainer([
+    "Your force starts with 3 Awakening points. Each System (Command, Reanimation, Translocation) offers three bonuses.",
+    "To activate a bonus you must complete that System's Awakening Agenda, then allocate one Awakening point to it.",
+    "When all three points are allocated you gain access to the Master System abilities of every System you invested in.",
+    "In a battle you may use one Master System ability, but doing so immediately removes D3 Awakening points, starting with the same System, and you lose those bonuses until you complete Awakening Agendas again to reallocate them.",
+  ]));
 
   for (const sys of NECRON_SYSTEMS) {
     const basics = rows.filter((b) => b.system === sys.system && b.bonus_type !== "Master");
