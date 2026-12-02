@@ -333,6 +333,25 @@ export async function render(content) {
       }
     }
 
+    const cardsEl = el("div", { class: "stat-cards" },
+      ...currencies.map((c) => {
+        const val = el("span", { class: "stat-num" }, String(c.value ?? 0));
+        valEls.set(c.id, val);
+        return el("div", { class: "stat-card currency-card" },
+          el("button", {
+            class: "step-btn", type: "button",
+            "aria-label": `Decrease ${c.name}`,
+            onclick: () => bump(c, -1),
+          }, "−"),
+          val,
+          el("button", {
+            class: "step-btn", type: "button",
+            "aria-label": `Increase ${c.name}`,
+            onclick: () => bump(c, 1),
+          }, "+"),
+          el("span", { class: "stat-label" }, c.name ?? "Objective"));
+      }));
+
     content.append(el("section", { class: "faction-obj" },
       el("div", { class: "faction-obj-head" },
         el("h2", { class: "section-title" }, "Faction objectives"),
@@ -341,25 +360,9 @@ export async function render(content) {
           onclick: () => { location.hash = `#/faction/${forceId}`; },
         }, "Open faction page")),
       currencies.length
-        ? el("div", { class: "faction-obj-row" },
-            el("div", { class: "stat-cards" },
-            ...currencies.map((c) => {
-              const val = el("span", { class: "stat-num" }, String(c.value ?? 0));
-              valEls.set(c.id, val);
-              return el("div", { class: "stat-card currency-card" },
-                el("button", {
-                  class: "step-btn", type: "button",
-                  "aria-label": `Decrease ${c.name}`,
-                  onclick: () => bump(c, -1),
-                }, "−"),
-                val,
-                el("button", {
-                  class: "step-btn", type: "button",
-                  "aria-label": `Increase ${c.name}`,
-                  onclick: () => bump(c, 1),
-                }, "+"),
-                el("span", { class: "stat-label" }, c.name ?? "Objective"));
-            })))
+        ? (bonusPanel
+            ? el("div", { class: "faction-obj-row" }, cardsEl, bonusPanel)
+            : cardsEl)
         : el("p", { class: "muted" },
             "This faction tracks special crusade objectives. Open the faction page to see them.")));
   }
