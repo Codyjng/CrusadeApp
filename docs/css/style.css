@@ -1200,3 +1200,12 @@ button.necron-check:hover { border-color: var(--moss); }
 .rules-explainer-body .rules-explainer {
   margin: 4px 0 0;
 }
+
+.rules-explainer-sub {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+.rules-explainer-sub li {
+  font-size: 12.5px;
+  color: var(--muted);
+}
