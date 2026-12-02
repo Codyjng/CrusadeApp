@@ -1267,3 +1267,8 @@ button.necron-check:hover { border-color: var(--moss); }
   color: var(--muted);
   white-space: nowrap;
 }
+.bonus-right {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}

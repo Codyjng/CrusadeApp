@@ -328,7 +328,15 @@ export async function render(content) {
           ? el("ul", { class: "bonus-list" },
               ...active.map((b) => el("li", {},
                 el("span", { class: "bonus-name" }, b.name),
-                el("span", { class: "bonus-system" }, b.system))))
+                el("span", { class: "bonus-right" },
+                  el("span", { class: "bonus-system" }, b.system),
+                  el("button", {
+                    class: "btn-link agenda-info-link", type: "button",
+                    "aria-label": `Details for ${b.name}`,
+                    onclick: () => openModal(b.name, el("div", { class: "agenda-info" },
+                      el("p", { class: "agenda-info-type" }, b.system),
+                      b.description ? el("p", {}, b.description) : null)),
+                  }, "info")))))
           : el("p", { class: "muted" }, "No bonuses activated yet."));
       }
     }
