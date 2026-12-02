@@ -1209,3 +1209,45 @@ button.necron-check:hover { border-color: var(--moss); }
   font-size: 12.5px;
   color: var(--muted);
 }
+
+.faction-obj-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+.bonus-panel {
+  background: var(--iron-1);
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  padding: 12px 16px;
+  flex: 1 1 220px;
+  min-width: 220px;
+}
+.bonus-panel-title {
+  font-family: var(--font-display);
+  font-size: 14px;
+  color: var(--brass-bright);
+  letter-spacing: .03em;
+  margin: 0 0 8px;
+}
+.bonus-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.bonus-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--bone-dim);
+  padding: 3px 0;
+}
+.bonus-list li + li {
+  border-top: 1px solid var(--line-soft);
+}
+.bonus-system {
+  color: var(--muted);
+  white-space: nowrap;
+}

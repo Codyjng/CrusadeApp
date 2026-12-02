@@ -83,7 +83,7 @@ async function currenciesBlock(content, tracker) {
     rows.length
       ? el("div", { class: "table-wrap" }, el("table", { class: "table" },
           el("thead", {}, el("tr", {},
-            el("th", {}, "Currency"), el("th", {}, "Value"), el("th", {}, "Notes"))),
+            el("th", {}, "Currency"), el("th", {}, "Value"))),
           el("tbody", {}, ...rows.map((c) => el("tr", {},
             el("td", { class: "td-lead" }, c.name),
             el("td", {},
@@ -96,8 +96,7 @@ async function currenciesBlock(content, tracker) {
                     toast("Saved", "ok");
                   } catch (err) { toast(err.message ?? "Could not save", "error"); }
                 },
-              })),
-            el("td", {}, c.notes ?? ""))))))
+              })))))))
       : el("p", { class: "muted" }, "No goal currencies tracked yet.")));
 }
 
@@ -217,7 +216,7 @@ async function tauBlock(content, tracker, canEdit, force) {
     "Each time you win a battle you may take over one unconquered planet: a diplomatic takeover spends Diplomat points equal to the planet's Diplomat Power, a military takeover spends Military points equal to its Military Power.",
     "Agendas earn Diplomat and Military points. Both reset to 0 whenever you generate a new star system.",
     "Taking a planet triggers its Assimilation Abilities. On a military takeover roll a D6: on 1-3 the planet is razed and can never be selected for the Set Up Supply Lines Requisition.",
-    "Once a whole system is assimilated, pick one of its planets and use Set Up Supply Lines (1RP) to gain its Supply Line Effect while you assimilate the next system.",
+    "Once a whole system is assimilated, pick one of its planets and use Set Up Supply Lines to gain its Supply Line Effect while you assimilate the next system.",
   ], [
     "Set Up Supply Lines (1RP/2RP). The T\u2019au make little distinction between void fleets intended for military conquest and those set up for rapid colonisation. When an enemy world is brought to heel, all the necessary Earth, Air and Water caste assets are already on hand to establish new supply lines.",
     "Purchase this Requisition after your Crusade force takes over the Core World in your active star system. Select one of the planets in your active star system to incorporate into your supply lines. The Supply Line Effect of that planet takes effect.",

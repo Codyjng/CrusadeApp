@@ -311,6 +311,26 @@ export async function render(content) {
         if (val) val.textContent = String(next);
       } catch (e) { toast(e.message ?? "Could not save", "error"); }
     };
+    // necrons: activated bonuses listed beside the awakening points tracker
+    let bonusPanel = null;
+    const fname = (faction?.name ?? "").replace(/[\u2018\u2019]/g, "'").trim().toLowerCase();
+    if (tracker && fname === "necrons") {
+      let bonuses = [];
+      try { bonuses = await db.select("necron_system_bonuses", { eq: { tracker_id: tracker.id } }); } catch {}
+      const sysOrder = ["Command", "Reanimation", "Translocation"];
+      const active = bonuses
+        .filter((b) => b.is_allocated)
+        .sort((a, b) => sysOrder.indexOf(a.system) - sysOrder.indexOf(b.system) || (a.name ?? "").localeCompare(b.name ?? ""));
+      bonusPanel = el("div", { class: "bonus-panel" },
+        el("h3", { class: "bonus-panel-title" }, "Activated bonuses"),
+        active.length
+          ? el("ul", { class: "bonus-list" },
+              ...active.map((b) => el("li", {},
+                el("span", { class: "bonus-name" }, b.name),
+                el("span", { class: "bonus-system" }, b.system))))
+          : el("p", { class: "muted" }, "No bonuses activated yet."));
+    }
+
     content.append(el("section", { class: "faction-obj" },
       el("div", { class: "faction-obj-head" },
         el("h2", { class: "section-title" }, "Faction objectives"),
@@ -319,7 +339,8 @@ export async function render(content) {
           onclick: () => { location.hash = `#/faction/${forceId}`; },
         }, "Open faction page")),
       currencies.length
-        ? el("div", { class: "stat-cards" },
+        ? el("div", { class: "faction-obj-row" },
+            el("div", { class: "stat-cards" },
             ...currencies.map((c) => {
               const val = el("span", { class: "stat-num" }, String(c.value ?? 0));
               valEls.set(c.id, val);
@@ -336,7 +357,7 @@ export async function render(content) {
                   onclick: () => bump(c, 1),
                 }, "+"),
                 el("span", { class: "stat-label" }, c.name ?? "Objective"));
-            }))
+            })))
         : el("p", { class: "muted" },
             "This faction tracks special crusade objectives. Open the faction page to see them.")));
   }
