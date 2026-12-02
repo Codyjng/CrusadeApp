@@ -1201,13 +1201,25 @@ button.necron-check:hover { border-color: var(--moss); }
   margin: 4px 0 0;
 }
 
-.rules-explainer-sub {
+.rules-subcard {
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  padding: 8px 12px;
   margin: 8px 0 0;
-  padding-left: 18px;
 }
-.rules-explainer-sub li {
+.rules-subcard-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  color: var(--brass-bright);
+  margin: 0 0 6px;
+}
+.rules-subcard-text {
   font-size: 12.5px;
   color: var(--muted);
+  margin: 0 0 6px;
+}
+.rules-subcard-text:last-child {
+  margin-bottom: 0;
 }
 
 .faction-obj-row {
@@ -1215,6 +1227,10 @@ button.necron-check:hover { border-color: var(--moss); }
   flex-wrap: wrap;
   gap: 16px;
   align-items: flex-start;
+}
+.faction-obj-row > .stat-cards {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .bonus-panel {
   background: var(--iron-1);

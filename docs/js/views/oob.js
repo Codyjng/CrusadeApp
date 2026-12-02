@@ -314,9 +314,10 @@ export async function render(content) {
     // necrons: activated bonuses listed beside the awakening points tracker
     let bonusPanel = null;
     const fname = (faction?.name ?? "").replace(/[\u2018\u2019]/g, "'").trim().toLowerCase();
-    if (tracker && fname === "necrons") {
+    if (tracker) {
       let bonuses = [];
       try { bonuses = await db.select("necron_system_bonuses", { eq: { tracker_id: tracker.id } }); } catch {}
+      if (fname.includes("necron") || bonuses.length) {
       const sysOrder = ["Command", "Reanimation", "Translocation"];
       const active = bonuses
         .filter((b) => b.is_allocated)
@@ -329,6 +330,7 @@ export async function render(content) {
                 el("span", { class: "bonus-name" }, b.name),
                 el("span", { class: "bonus-system" }, b.system))))
           : el("p", { class: "muted" }, "No bonuses activated yet."));
+      }
     }
 
     content.append(el("section", { class: "faction-obj" },

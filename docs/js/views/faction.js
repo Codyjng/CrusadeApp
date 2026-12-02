@@ -164,12 +164,13 @@ const tmplMatch = (a, b) => {
 const MANUAL_TEMPS = ["prideful", "trade contacts"];
 const manualTemp = (t) => MANUAL_TEMPS.some((m) => (t?.name ?? "").toLowerCase().includes(m));
 
-function rulesExplainer(items, subItems) {
+function rulesExplainer(items, subcard) {
   const list = el("ul", { class: "rules-explainer" },
     ...items.map((t) => el("li", {}, t)));
-  if (subItems?.length) {
-    list.lastElementChild.append(el("ul", { class: "rules-explainer-sub" },
-      ...subItems.map((t) => el("li", {}, t))));
+  if (subcard) {
+    list.lastElementChild.append(el("div", { class: "rules-subcard" },
+      el("div", { class: "rules-subcard-title" }, subcard.title),
+      ...subcard.paras.map((p) => el("p", { class: "rules-subcard-text" }, p))));
   }
   const body = el("div", { class: "rules-explainer-body" }, list);
   const caret = el("span", { class: "tau-caret" }, "\u25B8");
@@ -217,12 +218,15 @@ async function tauBlock(content, tracker, canEdit, force) {
     "Agendas earn Diplomat and Military points. Both reset to 0 whenever you generate a new star system.",
     "Taking a planet triggers its Assimilation Abilities. On a military takeover roll a D6: on 1-3 the planet is razed and can never be selected for the Set Up Supply Lines Requisition.",
     "Once a whole system is assimilated, pick one of its planets and use Set Up Supply Lines to gain its Supply Line Effect while you assimilate the next system.",
-  ], [
-    "Set Up Supply Lines (1RP/2RP). The T\u2019au make little distinction between void fleets intended for military conquest and those set up for rapid colonisation. When an enemy world is brought to heel, all the necessary Earth, Air and Water caste assets are already on hand to establish new supply lines.",
-    "Purchase this Requisition after your Crusade force takes over the Core World in your active star system. Select one of the planets in your active star system to incorporate into your supply lines. The Supply Line Effect of that planet takes effect.",
-    "If you selected a Core World for this Requisition, this Requisition costs 1RP; otherwise, it costs 2RP.",
-    "After purchasing this Requisition, generate a new active star system for your Crusade force.",
-  ]));
+  ], {
+    title: "Set Up Supply Lines (1RP/2RP)",
+    paras: [
+      "The T\u2019au make little distinction between void fleets intended for military conquest and those set up for rapid colonisation. When an enemy world is brought to heel, all the necessary Earth, Air and Water caste assets are already on hand to establish new supply lines.",
+      "Purchase this Requisition after your Crusade force takes over the Core World in your active star system. Select one of the planets in your active star system to incorporate into your supply lines. The Supply Line Effect of that planet takes effect.",
+      "If you selected a Core World for this Requisition, this Requisition costs 1RP; otherwise, it costs 2RP.",
+      "After purchasing this Requisition, generate a new active star system for your Crusade force.",
+    ],
+  }));
 
   // Systems — one collapsible row per system, planets inside the expanded row
   const systemsBlock = el("section", { class: "manage-block" },
