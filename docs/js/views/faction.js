@@ -111,7 +111,7 @@ async function factionBlock(content, force, faction, tracker, canEdit, hasCurren
   else if (name === "tyranids") await tyranidBlock(content, tracker, canEdit);
   else if (name === "necrons") await necronBlock(content, tracker, canEdit);
   else if (name === "adeptus custodes") await custodesBlock(content, tracker, canEdit);
-  else if (name === "astra militarum") await amBlock(content, force, canEdit);
+  else if (name === "astra militarum") await amBlock(content, tracker, canEdit);
   else content.append(el("p", { class: "muted" },
     hasCurrencies
       ? "This faction has no special crusade tracking yet, only its goal currencies above."
@@ -243,7 +243,11 @@ async function tauBlock(content, tracker, canEdit, force) {
     const open = !!s.is_active;
     const body = el("div", { class: "tau-system-body", hidden: !open });
 
-    const coreLocked = (p) => p.is_core_world && !planets.filter((q) => q.id !== p.id).every(done);
+    // the core stays locked until the system has all its planets generated
+    // AND every other planet has been brought into the fold
+    const coreLocked = (p) => p.is_core_world
+      && ((s.planet_target && planets.length < s.planet_target)
+        || !planets.filter((q) => q.id !== p.id).every(done));
     // one planet per fully conquered system joins the supply lines; show its
     // effect on the collapsed row
     const inSupply = planets.find((p) => p.added_to_supply_line);
@@ -290,9 +294,22 @@ async function tauBlock(content, tracker, canEdit, force) {
                 ? el("button", {
                     class: "btn btn-sm btn-primary",
                     disabled: coreLocked(p),
-                    title: coreLocked(p) ? "The Core World cannot be taken over until every other planet in the system has been brought into the fold." : "",
+                    title: coreLocked(p) ? "The Core World cannot be taken over until the system has its full complement of planets and every other planet has been brought into the fold." : "",
                     onclick: () => openTakeoverModal(p, s, tracker),
                   }, "Take over")
+                : null,
+              done(p)
+                ? el("button", {
+                    class: "btn btn-sm btn-ghost",
+                    onclick: async () => {
+                      if (!(await confirmDelete(`Release ${p.name}? This clears its conquered status${p.added_to_supply_line ? " and removes it from the supply lines" : ""}. Points already spent are not refunded.`))) return;
+                      try {
+                        await db.update("tau_planets", { assimilated: false, razed: false, conquered_by_tracker: null, added_to_supply_line: false }, { id: p.id });
+                        toast(`${p.name} released`, "ok");
+                        window.dispatchEvent(new HashChangeEvent("hashchange"));
+                      } catch (e) { toast(e.message ?? "Could not save", "error"); }
+                    },
+                  }, "Release")
                 : null,
               el("button", { class: "btn btn-sm btn-ghost", onclick: () => openPlanetModal(p, systems, templates, tracker, s) }, "Edit"))
           : null)))));
@@ -322,20 +339,27 @@ async function tauBlock(content, tracker, canEdit, force) {
 
 
 function pointControl(label, value, field, canEdit, system) {
-  const num = el("span", { class: "tau-point-num" }, String(value ?? 0));
-  const wrap = el("div", { class: "tau-point" },
-    el("span", { class: "tau-point-label" }, label), num);
-  if (!canEdit) return wrap;
   const set = async (next) => {
-    next = Math.max(0, next);
+    next = Math.max(0, Math.round(next));
     try {
       await db.update("tau_systems", { [field]: next }, { id: system.id });
-      num.textContent = String(next);
+      if (canEdit) input.value = String(next);
+      else num.textContent = String(next);
     } catch (e) { toast(e.message ?? "Could not save", "error"); }
   };
+  const num = el("span", { class: "tau-point-num" }, String(value ?? 0));
+  const input = el("input", {
+    class: "input input-sm step-input", type: "number", min: 0,
+    "aria-label": label, value: value ?? 0,
+  });
+  if (canEdit) input.addEventListener("change", () => set(+input.value));
+  const wrap = el("div", { class: "tau-point" },
+    el("span", { class: "tau-point-label" }, label),
+    canEdit ? input : num);
+  if (!canEdit) return wrap;
   wrap.append(
-    el("button", { class: "btn btn-sm", "aria-label": `decrease ${label}`, onclick: () => set((value ?? 0) - 1) }, "−"),
-    el("button", { class: "btn btn-sm", "aria-label": `increase ${label}`, onclick: () => set((value ?? 0) + 1) }, "+"));
+    el("button", { class: "btn btn-sm", "aria-label": `decrease ${label}`, onclick: () => set((+input.value || 0) - 1) }, "\u2212"),
+    el("button", { class: "btn btn-sm", "aria-label": `increase ${label}`, onclick: () => set((+input.value || 0) + 1) }, "+"));
   return wrap;
 }
 
@@ -1520,128 +1544,387 @@ function openCustodesDishonourModal(tracker) {
         },
       }, "Record"))));
 }
-// ---- Astra Militarum: commendations and logistics entries (force-scoped)
-async function amBlock(content, force, canEdit) {
-  const [comms, logistics] = await Promise.all([
-    db.select("am_commendations", { eq: { force_id: force.id }, order: "name" }),
-    db.select("am_logistics_entries", { eq: { force_id: force.id }, order: "name" }),
+// ---- Astra Militarum: tours of duty, logistics and commendations (tracker-scoped)
+const AM_LOGISTICS = [
+  { key: "lexmechanicus", label: "Lexmechanicus",
+    blurb: "The communications infrastructure and planning resources the Departmento Munitorum can bring to bear.",
+    surplus: "When selecting Agendas for a battle, you can select one additional Astra Militarum Agenda to be active for that battle in addition to any others selected.",
+    deficiency: "Each time an OFFICER from your army issues an Order, roll one D6: on a 1, that Order is not issued." },
+  { key: "materiel", label: "Materiel",
+    blurb: "How much ammunition and fuel you can call upon to replenish your army.",
+    surplus: "Each time an ASTRA MILITARUM unit from your army is selected to shoot, you can re-roll one Hit roll when resolving that unit's attacks.",
+    deficiency: "Subtract 2\" from the Move characteristic of ASTRA MILITARUM VEHICLE models from your Crusade force." },
+  { key: "tithe_pool", label: "Tithe Pool",
+    blurb: "How many fresh recruits you have access to, a crucial resource for replacing those lost in the toughest battles.",
+    surplus: "In your Command phase, 1 destroyed model (excluding CHARACTERS) is returned to each REGIMENT INFANTRY unit from your army that is on the battlefield and not at its Starting Strength.",
+    deficiency: "In your Command phase, if your WARLORD is not on the battlefield, you do not gain a Command point." },
+  { key: "morale", label: "Morale",
+    blurb: "Everything from access to inspiring propaganda to how many rations each soldier receives.",
+    surplus: "Improve the Leadership characteristic of ASTRA MILITARUM models in your Crusade force by 1.",
+    deficiency: "You cannot use the Insane Bravery Stratagem." },
+];
+
+const AM_PERSONAL_COMMENDATIONS = [
+  { name: "Sacrificus Tempestus", cost: 1, units: "TEMPESTUS SCIONS unit only",
+    effect: "If this unit is destroyed while within range of an objective marker that you control, that objective marker remains under your control, even if you have no models within range of it, until your opponent controls it at the start or end of any turn." },
+  { name: "Steel Armorial", cost: 1, units: "ASTRA MILITARUM VEHICLE or ASTRA MILITARUM TECH-PRIEST ENGINSEER unit only",
+    effect: "At the end of the battle, if this unit is part of your Crusade army and was not destroyed during the battle, you can re-roll one failed Out of Action test taken for a friendly ASTRA MILITARUM VEHICLE unit." },
+  { name: "Diamantine Star", cost: 1, units: "REGIMENT unit only",
+    effect: "When this unit arrives from Strategic Reserves, it can be set up within your opponent's deployment zone (all other restrictions still apply)." },
+  { name: "Bastion Honour", cost: 1, units: "REGIMENT unit only",
+    effect: "Once per battle, at the start of your opponent's Fight phase, this unit can use this ability. If it does, until the end of the phase, this unit has the Fights First ability." },
+  { name: "Order of the Adamantine Chain", cost: 2,
+    effect: "Each time this unit is Marked for Greatness, it gains an additional 2XP." },
+  { name: "Merit of the Strategium", cost: 2,
+    effect: "After both players have deployed their armies, you can redeploy this unit. When doing so, this unit can be placed into Strategic Reserves, regardless of how many units are already in Strategic Reserves." },
+  { name: "Honourifica Imperialis", cost: 2,
+    effect: "If an Order is issued to this unit, instead of applying until the start of your next Command phase, that Order will apply to it until the end of the battle, until a new Order is issued to it or until that unit becomes Battle-shocked (whichever happens first)." },
+  { name: "Celeris Heart", cost: 2, units: "REGIMENT unit only",
+    effect: "Once per turn, when an enemy unit ends a Normal, Advance or Fall Back move within 9\" of this unit, if this unit is not within Engagement Range of one or more enemy units, it can make a Normal move of up to D6\"." },
+  { name: "Star of Fidelity", cost: 2,
+    effect: "Each time you select this unit as the target of a Stratagem, roll one D6: on a 5+, you gain 1CP." },
+  { name: "Decree of Dispensation", cost: 3, units: "OFFICER model only",
+    effect: "Once per Tour of Duty, if this unit is your WARLORD, you can select one deficiency effect that currently applies to your Crusade force. Until the end of your next battle, that effect does not apply to your Crusade force." },
+  { name: "Auxila Golden Star", cost: 3, units: "CAVALRY or OGRYN unit only",
+    effect: "You can target this unit with the Heroic Intervention Stratagem for 0CP, and can do so even if you have already used that Stratagem on a different unit this phase." },
+  { name: "Departmento Salvage Award", cost: 3, units: "REGIMENT or RATLING unit only",
+    effect: "At the end of the battle, if this unit is on the battlefield, roll one D6, adding 1 to the result if this unit is within range of an objective marker that you control. On a 6+, you gain 1 Requisition point." },
+  { name: "Laurels of Purity", cost: 3, units: "OFFICER or MINISTORUM PRIEST unit only",
+    effect: "While the bearer is leading a unit, models in that unit have the Feel No Pain 4+ ability against Psychic Attacks." },
+  { name: "Lord Commander's Sigilum", cost: 3,
+    effect: "At the end of the battle, if this unit destroyed one or more enemy units during that battle, you gain 1 Commendation point." },
+  { name: "Medallion Resolute", cost: 3,
+    effect: "While this unit is within range of an Objective marker that you control, models in this unit have a 5+ invulnerable save." },
+  { name: "Medal of Laudable Service", cost: 3,
+    effect: "At the start of every Tour of Duty, you can select one Battle Honour this unit has (excluding Personal Commendations), and replace it with a new Battle Honour of your choosing (excluding Personal Commendations)." },
+  { name: "Oculus Laureate", cost: 4, units: "OFFICER unit only",
+    effect: "If this unit is your WARLORD, you can use one Crusade Blessing even if you are not the Underdog." },
+  { name: "Auramite Aquila", cost: 5, units: "Unit with the Battle-hardened rank or higher only",
+    effect: "This unit gains one Battle Trait of your choice. This must be a Battle Trait it can have, and does not count towards the maximum number of Battle Traits that a unit can have. If the Legendary Veterans Requisition is used on this unit, that Requisition only costs you 1RP." },
+];
+
+const AM_REGIMENTAL_COMMENDATIONS = [
+  { name: "Expert Bombardiers", cost: 8,
+    effect: "While a unit from your Crusade army is under the effects of the Take Aim! Order, each time a model in that unit makes an attack with a Blast weapon, if a Critical Wound is scored, improve the Armour Penetration characteristic of that attack by 1.",
+    extra: "Surplus (Morale): ARTILLERY units gain 2XP from Dealers of Death instead of 1XP. Deficiency (Lexmechanicus): each time you gain a CP, roll one D6: on a 1, that CP is lost." },
+  { name: "Paragons of Drill Discipline", cost: 8,
+    effect: "While a unit in your Crusade army is under the effects of the First Rank, Fire! Second Rank, Fire! Order, if that unit Remains Stationary, its Rapid Fire weapons have the [sustained hits 1] ability.",
+    extra: "Surplus (Materiel): re-roll Hit rolls of 1 for ARTILLERY ranged attacks. Deficiency (Tithe Pool): Increase Supply Limit, Repair and Recuperate and Fresh Recruits each cost 1RP more." },
+  { name: "Veteran Crew", cost: 8,
+    effect: "While a SQUADRON unit from your Crusade army is under the effects of the Duty and Honour! Order, ignore all Damaged effects that currently apply to that unit.",
+    extra: "Surplus (Materiel): add 3 to the Objective Control characteristic of SQUADRON models. Deficiency (Tithe Pool): subtract 1 from ASTRA MILITARUM Out of Action tests." },
+  { name: "Vanguard Honours", cost: 8,
+    effect: "While a SQUADRON unit from your Crusade army is under the effects of the Move! Move! Move! Order, if that unit Advances, its ranged weapons have the [ASSAULT] ability.",
+    extra: "Surplus (Lexmechanicus): at the start of your Command phase, if one or more SQUADRON units are wholly within your opponent's deployment zone, you gain 1CP. Deficiency (Morale): each time you gain a Commendation point, roll one D6: on a 1, you lose 1 Commendation point." },
+  { name: "Preservation Commendation", cost: 8,
+    effect: "While an INFANTRY unit in your Crusade army is under the effects of the Take Cover! Order, if that unit is within 3\" of one or more friendly TRANSPORT models, each time a ranged attack targets that INFANTRY unit, models in that unit have the Benefit of Cover against that attack.",
+    extra: "Surplus (Tithe Pool): add 1 to the Wounds characteristic of TRANSPORT models. Deficiency (Lexmechanicus): if you are the Underdog you can use 1 fewer Crusade Blessing; if your opponent is the Underdog, they can use one extra." },
+  { name: "Mechanised Assault Merit", cost: 8,
+    effect: "While a TRANSPORT unit from your Crusade army is under the effects of the First Rank, Fire! Second Rank, Fire! Order, any units that disembark from that TRANSPORT are also considered to have had that Order issued to them that turn.",
+    extra: "Surplus (Morale): REGIMENT units can disembark from TRANSPORT models even after that model has Advanced (they cannot charge that turn). Deficiency (Materiel): subtract 4\" from the Move characteristic of a TRANSPORT model that is Below Half-strength." },
+  { name: "Cavalry Aquila", cost: 8,
+    effect: "While a REGIMENT unit in your Crusade army is under the effects of the Move! Move! Move! Order, if that unit Advances, add 2 to the Advance roll.",
+    extra: "Surplus (Lexmechanicus): at the start of the battle, select up to 3 REGIMENT units; until the end of the battle they have the Infiltrators ability. Deficiency (Morale): units cannot be Marked for Greatness and cannot be given Crusade Relics." },
+  { name: "Veteran Guerrillas", cost: 8,
+    effect: "While a REGIMENT unit in your Crusade army is under the effects of the Fix Bayonets! Order, melee weapons equipped by models in that unit have the [precision] ability.",
+    extra: "Surplus (Tithe Pool): REGIMENT units gain 2XP from Battle Experience instead of 1XP. Deficiency (Morale): at the end of the battle, unless you are the victor, you do not receive a Requisition point for playing a battle." },
+];
+
+const amLogTag = (n) => (n === 2 ? "Surplus" : n === 0 ? "Deficiency" : "No effect");
+
+function amLogInfoModal(cat, value) {
+  openModal(`${cat.label} logistics`, el("div", { class: "agenda-info" },
+    el("p", { class: "agenda-info-type" }, `${value} point${value === 1 ? "" : "s"} assigned: ${amLogTag(value)}`),
+    el("p", {}, cat.blurb),
+    el("p", {}, `Surplus: ${cat.surplus}`),
+    el("p", {}, `Deficiency: ${cat.deficiency}`)));
+}
+
+function amCommInfoModal(kind, cat) {
+  openModal(cat.name, el("div", { class: "agenda-info" },
+    el("p", { class: "agenda-info-type" },
+      kind === "regimental" ? `Regimental Commendation, ${cat.cost} CP` : `Personal Commendation, ${cat.cost} CP`),
+    cat.units ? el("p", { class: "am-comm-units" }, cat.units) : null,
+    el("p", {}, cat.effect),
+    cat.extra ? el("p", {}, cat.extra) : null));
+}
+
+async function amBlock(content, tracker, canEdit) {
+  const [tours, comms] = await Promise.all([
+    db.select("am_tours", { eq: { tracker_id: tracker.id }, order: "created_at" }),
+    db.select("am_commendations", { eq: { tracker_id: tracker.id }, order: "created_at" }),
   ]);
-  content.append(el("section", { class: "manage-block" },
+  const active = tours.find((t) => t.status === "active");
+  const past = tours.filter((t) => t.status !== "active");
+  const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+
+  const block = el("section", { class: "manage-block" },
+    el("h2", { class: "section-title" }, "Tours of Duty"),
+    el("p", { class: "muted" },
+      active
+        ? `A Tour of Duty is in progress: ${active.battles_left ?? 0} battles and ${active.victories_left ?? 0} victories remaining.`
+        : "No Tour of Duty is in progress. Begin one before the force's next battle."));
+  block.append(rulesExplainer([
+    "Each Tour of Duty lasts a rolled number of battles (D6+4) and requires a number of victories (D3+2). After each battle, reduce the battles remaining by 1, and the victories remaining by 1 as well if you won.",
+    "When both counts reach 0 the tour is complete: spend Commendation points on the force (any left unspent are lost), then begin a new tour.",
+    "Each battle fought earns 1 Commendation point, or D3 if you won it. Agendas can earn more.",
+    "At the start of each tour, assign 4 Logistics points across Lexmechanicus, Materiel, Tithe Pool and Morale, with no more than 2 in any one category. The Commit Everything Requisition grants a 5th point for that tour, but after each battle you do not win you lose 1 Commendation point.",
+    "A category with 0 points suffers a deficiency, 1 point has no effect and 2 points grants a surplus. Surpluses reward the army and deficiencies penalise it for as long as the tour lasts; tap the info link on each category to read its effects.",
+    "Commendations are bought when a tour completes: Personal Commendations go on individual units (an OFFICER can hold at most 2, other units at most 1, and no unit may hold the same one twice in a tour), while Regimental Commendations apply to all ASTRA MILITARUM units and each adds +3 to the Crusade army's points (at most 2, never the same one twice).",
+  ]));
+
+  // --- active tour card
+  const card = el("div", { class: "cust-endeavour" });
+  if (active) {
+    const stepper = (field, label) => el("span", { class: "cust-battles" },
+      el("button", {
+        class: "step-btn", type: "button", "aria-label": `Remove a ${label}`,
+        onclick: async () => {
+          if ((active[field] ?? 0) <= 0) return;
+          try { await db.update("am_tours", { [field]: active[field] - 1 }, { id: active.id }); rerender(); }
+          catch (e) { toast(e.message ?? "Could not save", "error"); }
+        },
+      }, "\u2212"),
+      el("span", { class: "cust-battles-num" }, String(active[field] ?? 0)),
+      el("button", {
+        class: "step-btn", type: "button", "aria-label": `Add a ${label}`,
+        onclick: async () => {
+          try { await db.update("am_tours", { [field]: (active[field] ?? 0) + 1 }, { id: active.id }); rerender(); }
+          catch (e) { toast(e.message ?? "Could not save", "error"); }
+        },
+      }, "+"),
+      el("span", { class: "cust-battles-label" }, label));
+
+    card.append(el("div", { class: "cust-endeavour-head" },
+      el("h3", { class: "cust-endeavour-title" }, "Tour in progress"),
+      canEdit
+        ? el("div", { class: "am-tour-counts" },
+            stepper("battles_left", "battles left"),
+            stepper("victories_left", "victories left"))
+        : el("span", { class: "cust-battles-num" },
+            `${active.battles_left ?? 0} battles left, ${active.victories_left ?? 0} victories left`)));
+
+    card.append(el("div", { class: "am-log-chips" },
+      ...AM_LOGISTICS.map((cat) => {
+        const v = active[cat.key] ?? 0;
+        return el("span", { class: `am-log-chip am-log-${v === 2 ? "surplus" : v === 0 ? "deficiency" : "even"}` },
+          el("span", { class: "am-log-chip-name" }, cat.label),
+          el("span", { class: "am-log-chip-value" }, `${v} \u00b7 ${amLogTag(v)}`),
+          el("button", {
+            class: "btn-link agenda-info-link", type: "button",
+            "aria-label": `Details for ${cat.label} logistics`,
+            onclick: () => amLogInfoModal(cat, v),
+          }, "info"));
+      })));
+
+    if (canEdit && (active.battles_left ?? 0) === 0 && (active.victories_left ?? 0) === 0) {
+      card.append(el("div", { class: "btn-row" },
+        el("button", {
+          class: "btn btn-primary",
+          onclick: async () => {
+            if (!(await confirmDelete("Complete this Tour of Duty? Any Commendation points not yet spent are lost."))) return;
+            try {
+              await db.update("am_tours", { status: "completed" }, { id: active.id });
+              toast("Tour of Duty completed", "ok");
+              rerender();
+            } catch (e) { toast(e.message ?? "Could not save", "error"); }
+          },
+        }, "Complete Tour of Duty")));
+    }
+  } else if (canEdit) {
+    card.append(el("p", { class: "muted" },
+      "Beginning a tour rolls the battles it will last (D6+4) and the victories it requires (D3+2), then assigns Logistics points."));
+    card.append(el("div", { class: "btn-row" },
+      el("button", { class: "btn btn-primary", onclick: () => openAmTourModal(tracker) }, "Begin Tour of Duty")));
+  }
+  block.append(card);
+
+  // --- past tours
+  if (past.length) {
+    block.append(el("div", { class: "cust-past" },
+      el("h3", { class: "cust-sub-title" }, "Past Tours of Duty"),
+      el("div", { class: "table-wrap" }, el("table", { class: "table" },
+        el("thead", {}, el("tr", {},
+          el("th", {}, "Status"), el("th", {}, "Battles left"), el("th", {}, "Victories left"), el("th", {}, "Logistics (L/M/T/M)"))),
+        el("tbody", {}, ...past.map((t) => el("tr", {},
+          el("td", {}, t.status === "completed" ? "Completed" : (t.status ?? "")),
+          el("td", {}, String(t.battles_left ?? 0)),
+          el("td", {}, String(t.victories_left ?? 0)),
+          el("td", {}, AM_LOGISTICS.map((c) => String(t[c.key] ?? 0)).join(" / ")))))))));
+  }
+  content.append(block);
+
+  // --- commendations
+  const commBlock = el("section", { class: "manage-block" },
     el("div", { class: "manage-head" },
       el("h2", { class: "section-title" }, "Commendations"),
       canEdit
-        ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openCommModal(null, force) }, "+ Commendation")
-        : null),
-    comms.length
-      ? el("div", { class: "table-wrap" }, el("table", { class: "table" },
-          el("thead", {}, el("tr", {},
-            el("th", {}, "Name"), el("th", {}, "Cost"), el("th", {}, "Notes"), el("th", {}, ""))),
-          el("tbody", {}, ...comms.map((c) => el("tr", {},
-            el("td", { class: "td-lead" }, c.name),
-            el("td", {}, String(c.cost ?? "")),
-            el("td", {}, c.notes ?? ""),
-            canEdit
-              ? el("td", {}, el("button", {
-                  class: "btn btn-sm btn-ghost", onclick: () => openCommModal(c, force),
-                }, "Edit"))
-              : null)))))
-      : el("p", { class: "muted" }, "No commendations yet.")));
-  content.append(el("section", { class: "manage-block" },
-    el("div", { class: "manage-head" },
-      el("h2", { class: "section-title" }, "Logistics"),
-      canEdit
-        ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openLogModal(null, force) }, "+ Entry")
-        : null),
-    logistics.length
-      ? el("div", { class: "table-wrap" }, el("table", { class: "table" },
-          el("thead", {}, el("tr", {}, el("th", {}, "Name"), el("th", {}, "Notes"), el("th", {}, ""))),
-          el("tbody", {}, ...logistics.map((l) => el("tr", {},
-            el("td", { class: "td-lead" }, l.name),
-            el("td", {}, l.notes ?? ""),
-            canEdit
-              ? el("td", {}, el("button", {
-                  class: "btn btn-sm btn-ghost", onclick: () => openLogModal(l, force),
-                }, "Edit"))
-              : null)))))
-      : el("p", { class: "muted" }, "No logistics entries yet.")));
+        ? el("div", { class: "btn-row" },
+            el("button", { class: "btn btn-sm btn-primary", onclick: () => openAmCommModal(tracker, "personal") }, "+ Personal"),
+            el("button", { class: "btn btn-sm btn-primary", onclick: () => openAmCommModal(tracker, "regimental") }, "+ Regimental"))
+        : null));
+  if (comms.length) {
+    commBlock.append(el("div", { class: "table-wrap" }, el("table", { class: "table" },
+      el("thead", {}, el("tr", {},
+        el("th", {}, "Kind"), el("th", {}, "Name"), el("th", {}, "Unit"), el("th", {}, "Cost"), el("th", {}, ""))),
+      el("tbody", {}, ...comms.map((c) => {
+        const cat = (c.kind === "regimental" ? AM_REGIMENTAL_COMMENDATIONS : AM_PERSONAL_COMMENDATIONS)
+          .find((x) => normName(x.name) === normName(c.name));
+        return el("tr", {},
+          el("td", {}, c.kind === "regimental" ? "Regimental" : "Personal"),
+          el("td", { class: "td-lead" },
+            c.name,
+            cat ? el("button", {
+              class: "btn-link agenda-info-link", type: "button",
+              "aria-label": `Details for ${c.name}`,
+              onclick: () => amCommInfoModal(c.kind, cat),
+            }, "info") : null),
+          el("td", {}, c.unit_name ?? (c.kind === "regimental" ? "All ASTRA MILITARUM units" : "")),
+          el("td", {}, String(c.cost ?? "")),
+          canEdit
+            ? el("td", {}, el("button", {
+                class: "btn btn-sm btn-ghost",
+                onclick: async () => {
+                  if (!(await confirmDelete(`Remove the ${c.name} commendation?`))) return;
+                  try {
+                    await db.remove("am_commendations", { id: c.id });
+                    toast("Commendation removed", "ok");
+                    rerender();
+                  } catch (e) { toast(e.message ?? "Could not save", "error"); }
+                },
+              }, "Remove"))
+            : null);
+      })))));
+  } else {
+    commBlock.append(el("p", { class: "muted" },
+      "No commendations awarded yet. They are bought with Commendation points when a Tour of Duty completes."));
+  }
+  content.append(commBlock);
 }
 
-function openCommModal(comm, force) {
-  const name = el("input", { class: "input", value: comm?.name ?? "" });
-  const cost = el("input", { class: "input", type: "number", value: comm?.cost ?? "" });
-  const notes = el("textarea", { class: "input", rows: 2 });
-  notes.value = comm?.notes ?? "";
+function openAmTourModal(tracker) {
+  const battles = el("input", { class: "input input-sm", type: "number", min: 1, value: 5, "aria-label": "Battles to fight" });
+  const victories = el("input", { class: "input input-sm", type: "number", min: 0, value: 3, "aria-label": "Victories required" });
+  const commit = el("input", { type: "checkbox", "aria-label": "Commit Everything Requisition" });
+  const cats = AM_LOGISTICS.map((cat) => ({
+    cat,
+    input: el("input", { class: "input input-sm step-input", type: "number", min: 0, max: 2, value: 1, "aria-label": cat.label }),
+  }));
+  const totalEl = el("span", { class: "am-log-total" });
+  const updateTotal = () => {
+    const total = cats.reduce((s, c) => s + (Math.round(+c.input.value) || 0), 0);
+    const max = commit.checked ? 5 : 4;
+    totalEl.textContent = `${total} of ${max} Logistics points assigned`;
+    totalEl.classList.toggle("am-log-bad",
+      total !== max || cats.some((c) => (Math.round(+c.input.value) || 0) > 2));
+  };
+  commit.addEventListener("change", updateTotal);
+  cats.forEach((c) => c.input.addEventListener("input", updateTotal));
+  updateTotal();
   const err = el("p", { class: "form-error", hidden: true });
-  openModal(comm ? "Edit commendation" : "New commendation", el("div", {},
+  openModal("Begin Tour of Duty", el("div", {},
     el("div", { class: "grid-2" },
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Name"), name),
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Cost"), cost)),
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Notes"), notes),
-    err,
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Battles to fight (D6+4)"),
+        el("span", { class: "btn-row" }, battles,
+          el("button", {
+            class: "btn btn-sm", type: "button",
+            onclick: () => { battles.value = String(4 + (1 + Math.floor(Math.random() * 6))); },
+          }, "Roll"))),
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Victories required (D3+2)"),
+        el("span", { class: "btn-row" }, victories,
+          el("button", {
+            class: "btn btn-sm", type: "button",
+            onclick: () => { victories.value = String(2 + (1 + Math.floor(Math.random() * 3))); },
+          }, "Roll")))),
+    el("p", { class: "field-label" }, "Logistics points"),
+    el("div", { class: "am-log-grid" },
+      ...cats.map((c) => el("label", { class: "field" },
+        el("span", { class: "field-label" }, c.cat.label), c.input))),
+    el("label", { class: "am-check" }, commit,
+      el("span", {}, "Commit Everything Requisition: +1 Logistics point this tour (after each battle you do not win, lose 1 Commendation point)")),
+    totalEl, err,
     el("div", { class: "btn-row" },
-      comm ? el("button", {
-        class: "btn btn-danger", onclick: async () => {
-          if (!(await confirmDelete("Delete this commendation?"))) return;
-          try { await db.remove("am_commendations", { id: comm.id }); closeModal(); toast("Deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
-          catch (e) { err.textContent = e.message; err.hidden = false; }
-        },
-      }, "Delete") : null,
       el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
       el("button", {
         class: "btn btn-primary",
         onclick: async () => {
           err.hidden = true;
-          if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
-          const row = {
-            name: name.value.trim(),
-            cost: cost.value === "" ? null : +cost.value,
-            notes: notes.value.trim() || null,
-          };
+          const b = Math.max(1, Math.round(+battles.value) || 1);
+          const v = Math.max(0, Math.round(+victories.value) || 0);
+          const values = cats.map((c) => Math.max(0, Math.min(2, Math.round(+c.input.value) || 0)));
+          const total = values.reduce((s, n) => s + n, 0);
+          const max = commit.checked ? 5 : 4;
+          if (total !== max) { err.textContent = `Assign exactly ${max} Logistics points.`; err.hidden = false; return; }
           try {
-            if (comm) await db.update("am_commendations", row, { id: comm.id });
-            else await db.insert("am_commendations", { ...row, force_id: force.id });
-            closeModal(); toast("Saved", "ok");
+            await db.insert("am_tours", {
+              tracker_id: tracker.id,
+              battles_left: b,
+              victories_left: v,
+              status: "active",
+              lexmechanicus: values[0],
+              materiel: values[1],
+              tithe_pool: values[2],
+              morale: values[3],
+              logistics_total: max,
+            });
+            closeModal();
+            toast("Tour of Duty begun", "ok");
             window.dispatchEvent(new HashChangeEvent("hashchange"));
-          } catch (e) { err.textContent = e.message; err.hidden = false; }
+          } catch (e) { err.textContent = e.message ?? "Could not save"; err.hidden = false; }
         },
-      }, comm ? "Save" : "Add"))));
+      }, "Begin"))));
 }
 
-function openLogModal(entry, force) {
-  const name = el("input", { class: "input", value: entry?.name ?? "" });
+function openAmCommModal(tracker, kind) {
+  const catalog = kind === "regimental" ? AM_REGIMENTAL_COMMENDATIONS : AM_PERSONAL_COMMENDATIONS;
+  const pick = el("select", { class: "select" },
+    ...catalog.map((c) => el("option", { value: c.name }, `${c.name} (${c.cost} CP)`)));
+  const unit = kind === "personal" ? el("input", { class: "input", placeholder: "Unit this is awarded to" }) : null;
   const notes = el("textarea", { class: "input", rows: 2 });
-  notes.value = entry?.notes ?? "";
+  const preview = el("div", { class: "am-comm-preview" });
+  const showPreview = () => {
+    const cat = catalog.find((c) => c.name === pick.value);
+    preview.replaceChildren(cat
+      ? el("div", { class: "agenda-info" },
+          cat.units ? el("p", { class: "am-comm-units" }, cat.units) : null,
+          el("p", {}, cat.effect),
+          cat.extra ? el("p", {}, cat.extra) : null)
+      : el("div", {}));
+  };
+  pick.addEventListener("change", showPreview);
+  showPreview();
   const err = el("p", { class: "form-error", hidden: true });
-  openModal(entry ? "Edit entry" : "New entry", el("div", {},
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Name"), name),
+  openModal(kind === "regimental" ? "Award Regimental Commendation" : "Award Personal Commendation", el("div", {},
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Commendation"), pick),
+    unit ? el("label", { class: "field" }, el("span", { class: "field-label" }, "Unit"), unit) : null,
     el("label", { class: "field" }, el("span", { class: "field-label" }, "Notes"), notes),
-    err,
+    preview, err,
     el("div", { class: "btn-row" },
-      entry ? el("button", {
-        class: "btn btn-danger", onclick: async () => {
-          if (!(await confirmDelete("Delete this entry?"))) return;
-          try { await db.remove("am_logistics_entries", { id: entry.id }); closeModal(); toast("Deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
-          catch (e) { err.textContent = e.message; err.hidden = false; }
-        },
-      }, "Delete") : null,
       el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
       el("button", {
         class: "btn btn-primary",
         onclick: async () => {
           err.hidden = true;
-          if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
-          const row = {
-            name: name.value.trim(),
-            notes: notes.value.trim() || null,
-          };
+          const cat = catalog.find((c) => c.name === pick.value);
+          if (!cat) { err.textContent = "Select a commendation."; err.hidden = false; return; }
+          if (kind === "personal" && !unit.value.trim()) {
+            err.textContent = "Name the unit receiving this commendation."; err.hidden = false; return;
+          }
           try {
-            if (entry) await db.update("am_logistics_entries", row, { id: entry.id });
-            else await db.insert("am_logistics_entries", { ...row, force_id: force.id });
-            closeModal(); toast("Saved", "ok");
+            await db.insert("am_commendations", {
+              tracker_id: tracker.id,
+              kind,
+              name: cat.name,
+              cost: cat.cost,
+              unit_name: kind === "personal" ? unit.value.trim() : null,
+              notes: notes.value.trim() || null,
+            });
+            closeModal();
+            toast("Commendation awarded", "ok");
             window.dispatchEvent(new HashChangeEvent("hashchange"));
-          } catch (e) { err.textContent = e.message; err.hidden = false; }
+          } catch (e) { err.textContent = e.message ?? "Could not save"; err.hidden = false; }
         },
-      }, entry ? "Save" : "Add"))));
+      }, "Award"))));
 }
 
 // -------------------------------------------------- generic objective modal

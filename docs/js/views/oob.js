@@ -303,12 +303,12 @@ export async function render(content) {
   if (tracker || currencies.length) {
     const valEls = new Map();
     const bump = async (c, delta) => {
-      const next = Math.round(+c.value ?? 0) + delta;
+      const next = Math.max(0, Math.round(+c.value ?? 0) + delta);
       try {
         await db.update("goal_currencies", { value: next }, { id: c.id });
         c.value = next;
         const val = valEls.get(c.id);
-        if (val) val.textContent = String(next);
+        if (val) val.value = String(next);
       } catch (e) { toast(e.message ?? "Could not save", "error"); }
     };
     // necrons: activated bonuses listed beside the awakening points tracker
@@ -396,10 +396,41 @@ export async function render(content) {
       }
     }
 
+    // astra militarum: Tour of Duty status beside the currency cards
+    let amPanel = null;
+    if (tracker) {
+      let tours = [];
+      try { tours = await db.select("am_tours", { eq: { tracker_id: tracker.id } }); } catch {}
+      if (fname.includes("militarum") || tours.length) {
+        const active = tours.find((t) => t.status === "active");
+        const tag = (v) => (v === 2 ? "Surplus" : v === 0 ? "Deficiency" : "No effect");
+        const cats = [["lexmechanicus", "Lexmechanicus"], ["materiel", "Materiel"], ["tithe_pool", "Tithe Pool"], ["morale", "Morale"]];
+        amPanel = el("div", { class: "bonus-panel" },
+          el("h3", { class: "bonus-panel-title" }, "Tour of Duty"),
+          active
+            ? el("ul", { class: "bonus-list" },
+                el("li", {},
+                  el("span", { class: "bonus-name" }, "Tour in progress"),
+                  el("span", { class: "bonus-right" },
+                    el("span", { class: "bonus-system" },
+                      `${active.battles_left ?? 0} battles left, ${active.victories_left ?? 0} victories left`))),
+                el("li", {},
+                  el("span", { class: "bonus-name" }, "Logistics"),
+                  el("span", { class: "bonus-right" },
+                    el("span", { class: "bonus-system" },
+                      cats.map(([k, l]) => `${l} ${active[k] ?? 0} (${tag(active[k] ?? 0)})`).join(", ")))))
+            : el("p", { class: "muted" }, "No Tour of Duty in progress."));
+      }
+    }
+
     const cardsEl = el("div", { class: "stat-cards" },
       ...currencies.map((c) => {
-        const val = el("span", { class: "stat-num" }, String(c.value ?? 0));
+        const val = el("input", {
+          class: "step-input", type: "number", min: 0,
+          "aria-label": c.name ?? "Objective", value: Math.round(+c.value ?? 0),
+        });
         valEls.set(c.id, val);
+        val.addEventListener("change", () => bump(c, Math.round(+val.value || 0) - Math.round(+c.value ?? 0)));
         return el("div", { class: "stat-card currency-card" },
           el("button", {
             class: "step-btn", type: "button",
@@ -425,7 +456,7 @@ export async function render(content) {
       currencies.length
         ? (bonusPanel || custodesPanel
             ? el("div", { class: "faction-obj-row" }, cardsEl,
-                ...[bonusPanel, custodesPanel].filter(Boolean))
+                ...[bonusPanel, custodesPanel, amPanel].filter(Boolean))
             : cardsEl)
         : el("p", { class: "muted" },
             "This faction tracks special crusade objectives. Open the faction page to see them.")));

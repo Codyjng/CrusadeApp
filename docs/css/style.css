@@ -1294,3 +1294,29 @@ button.necron-check:hover { border-color: var(--moss); }
 .cust-dish-desc { display: block; color: var(--muted); font-size: 12.5px; padding: 0 0 6px; }
 .cust-oob-rewards { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
 .cust-oob-rewards-title { font-family: var(--font-display); font-size: 12.5px; color: var(--brass-bright); margin: 0 0 4px; }
+/* editable number input used by currency steppers */
+.step-input {
+  width: 52px; min-width: 52px; text-align: center;
+  font-family: var(--font-display); font-size: 16px; color: var(--bone);
+  background: var(--iron-2); border: 1px solid var(--line-soft); border-radius: var(--radius);
+  padding: 2px 4px;
+}
+.step-input:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; border-color: var(--brass-dim); }
+/* hide the number spinners; the -/+ buttons do that job */
+.step-input::-webkit-outer-spin-button, .step-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.step-input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+/* Astra Militarum: tours of duty and commendations */
+.am-tour-counts { display: flex; gap: 24px; flex-wrap: wrap; }
+.am-log-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.am-log-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 4px 8px; font-size: 13px; background: var(--iron-1); }
+.am-log-chip-name { font-family: var(--font-display); color: var(--bone); }
+.am-log-chip-value { color: var(--muted); }
+.am-log-surplus { border-color: var(--moss); }
+.am-log-deficiency { border-color: var(--rust); }
+.am-log-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.am-log-total { display: block; margin-top: 8px; font-size: 13px; color: var(--muted); }
+.am-log-total.am-log-bad { color: var(--rust); }
+.am-comm-units { font-size: 13px; color: var(--brass); }
+.am-comm-preview { margin-top: 12px; }
+.am-check { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: 13px; color: var(--bone-dim); }
+.am-check input { margin-top: 2px; }
