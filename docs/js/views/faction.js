@@ -800,9 +800,27 @@ function tyranidWorldRow(w, tracker, canEdit, biomassCur, battlesCur) {
     body.append(el("div", {},
       tyrProgressRow("Biomass (carries over)", biomass, bioTarget),
       tyrProgressRow("Battles Played (this stage)", battles, batTarget)));
+    const reqUsed = (w.req_used ?? "").split(",").filter(Boolean);
+    const reqOn = reqUsed.includes(stage.key);
     body.append(el("div", { class: "necron-bonus" },
       el("div", { class: "necron-bonus-head" },
-        el("span", { class: "necron-bonus-name" }, stage.requisition)),
+        el("span", { class: "necron-bonus-name" }, stage.requisition),
+        reqOn ? el("span", { class: "tag tag-honor" }, "Used") : null,
+        canEdit
+          ? el("button", {
+              class: "necron-check" + (reqOn ? " on" : ""),
+              title: reqOn ? "Used - click to unset" : "Mark this requisition as used for this world",
+              "aria-pressed": reqOn ? "true" : "false",
+              onclick: async () => {
+                const next = reqUsed.filter((k) => k !== stage.key);
+                if (!reqOn) next.push(stage.key);
+                try {
+                  await db.update("tyranid_worlds", { req_used: next.join(",") }, { id: w.id });
+                  window.dispatchEvent(new HashChangeEvent("hashchange"));
+                } catch (e) { toast(e.message ?? "Could not save", "error"); }
+              },
+            }, reqOn ? "\u2713" : "")
+          : el("span", { class: "necron-check" + (reqOn ? " on" : "") }, reqOn ? "\u2713" : "")),
       el("p", { class: "necron-bonus-desc" }, stage.reqText)));
     body.append(tyrTargetsTable(w, canEdit));
     if (canEdit) body.append(el("div", { class: "btn-row" },
