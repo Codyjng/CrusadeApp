@@ -301,6 +301,105 @@ function pointControl(label, value, field, canEdit, system) {
   return wrap;
 }
 
+function openWorldModal(tracker, biomassCur, battlesCur) {
+  const name = el("input", { class: "input" });
+  const type = el("select", { class: "select" },
+    ...Object.keys(TYRANID_TYPE_DEFAULTS).map((t) => el("option", { value: t }, t)));
+  const targets = {};
+  for (const f of ["inv_biomass", "inv_battles", "pred_biomass", "pred_battles", "cons_biomass", "cons_battles"]) {
+    targets[f] = el("input", { class: "input", type: "number", value: TYRANID_TYPE_DEFAULTS[type.value][f] });
+  }
+  const hint = el("p", { class: "muted", style: "font-size:12px;margin:4px 0 0" }, TYRANID_TYPE_DEFAULTS[type.value].hint);
+  type.addEventListener("change", () => {
+    for (const f of Object.keys(targets)) targets[f].value = TYRANID_TYPE_DEFAULTS[type.value][f];
+    hint.textContent = TYRANID_TYPE_DEFAULTS[type.value].hint;
+  });
+  const notes = el("textarea", { class: "input", rows: 2 });
+  const err = el("p", { class: "form-error", hidden: true });
+  openModal("Generate a new world", el("div", {},
+    el("p", { class: "muted" },
+      "Roll a D6 for the world type (1-2 Industrial, 3-4 Rural, 5-6 Hive), then roll each stage's Biomass and Battles targets from the table. Biomass and Battles Played reset to 0 for the new world."),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "World name"), name),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "World type"), type),
+    hint,
+    el("div", { class: "grid-2" },
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Invasion biomass"), targets.inv_biomass),
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Invasion battles"), targets.inv_battles)),
+    el("div", { class: "grid-2" },
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Predation biomass"), targets.pred_biomass),
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Predation battles"), targets.pred_battles)),
+    el("div", { class: "grid-2" },
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Consumption biomass"), targets.cons_biomass),
+      el("label", { class: "field" }, el("span", { class: "field-label" }, "Consumption battles"), targets.cons_battles)),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Notes"), notes),
+    err,
+    el("div", { class: "btn-row" },
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", {
+        class: "btn btn-primary",
+        onclick: async () => {
+          err.hidden = true;
+          if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
+          const row = {
+            name: name.value.trim(),
+            world_type: type.value,
+            stage: "Invasion",
+            status: "active",
+            notes: notes.value.trim() || null,
+            tracker_id: tracker.id,
+          };
+          for (const f of Object.keys(targets)) row[f] = targets[f].value === "" ? null : +targets[f].value;
+          try {
+            await db.insert("tyranid_worlds", row);
+            if (biomassCur) await db.update("goal_currencies", { value: 0 }, { id: biomassCur.id });
+            if (battlesCur) await db.update("goal_currencies", { value: 0 }, { id: battlesCur.id });
+            closeModal();
+            toast("New world generated - Biomass and Battles Played reset to 0", "ok");
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
+          } catch (e) { err.textContent = e.message; err.hidden = false; }
+        },
+      }, "Add world"))));
+}
+
+function openWorldEditModal(w) {
+  const name = el("input", { class: "input", value: w.name ?? "" });
+  const type = el("select", { class: "select" },
+    ...Object.keys(TYRANID_TYPE_DEFAULTS).map((t) => el("option", { value: t, selected: w.world_type === t }, t)));
+  const notes = el("textarea", { class: "input", rows: 2 });
+  notes.value = w.notes ?? "";
+  const err = el("p", { class: "form-error", hidden: true });
+  openModal("Edit world", el("div", {},
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "World name"), name),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "World type"), type),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Notes"), notes),
+    err,
+    el("div", { class: "btn-row" },
+      el("button", {
+        class: "btn btn-danger",
+        onclick: async () => {
+          if (!(await confirmDelete(`Delete ${w.name}? This removes its progress and Biogenesis record.`))) return;
+          try {
+            await db.remove("tyranid_worlds", { id: w.id });
+            closeModal(); toast("World deleted", "ok");
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
+          } catch (e) { err.textContent = e.message; err.hidden = false; }
+        },
+      }, "Delete"),
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", {
+        class: "btn btn-primary",
+        onclick: async () => {
+          err.hidden = true;
+          if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
+          try {
+            await db.update("tyranid_worlds", { name: name.value.trim(), world_type: type.value, notes: notes.value.trim() || null }, { id: w.id });
+            closeModal(); toast("World saved", "ok");
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
+          } catch (e) { err.textContent = e.message; err.hidden = false; }
+        },
+      }, "Save"))));
+}
+
 function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
   const name = el("input", { class: "input", value: planet?.name ?? "" });
   const system = el("select", { class: "select" },
@@ -610,90 +709,219 @@ function openSupplyModal(planets, system, templates, tracker, force) {
       }, `Purchase (${c}RP)`))));
 }
 
-// ---- Tyranids: worlds moving through invasion, predation, consumption
+// ---- Tyranids: Devouring Worlds
+// One collapsible row per world; each row holds that world's stage stepper,
+// progress, per-stage targets, stage requisition and (once devoured) its
+// Biogenesis upgrades. When a world is devoured, a new world is added below.
+// Biomass carries across stages; the Battles Played tally resets each stage.
+const TYRANID_STAGES = [
+  { key: "inv", name: "Invasion", requisition: "Vanguard Adaptation (1RP)",
+    reqText: "Purchase before a battle, once per world. Select two VANGUARD INVADER units (excluding CHARACTERS and MONSTERS); for the next battle you can swap their Battle Traits (adjusting Crusade points), swapping them back after the battle." },
+  { key: "pred", name: "Predation", requisition: "Infestation (1RP)",
+    reqText: "Purchase before a battle, once per devoured world. Select one ENDLESS MULTITUDE unit; for the next battle only, that unit has the Infiltrators ability." },
+  { key: "cons", name: "Consumption", requisition: "Guard and Consume (1RP)",
+    reqText: "Purchase after a battle, once per devoured world. Choose a CHARACTER or MONSTER unit that was not destroyed in that battle; it immediately gains 5XP." },
+];
+
 async function tyranidBlock(content, tracker, canEdit) {
-  const rows = await db.select("tyranid_worlds", { eq: { tracker_id: tracker.id }, order: "name" });
-  content.append(el("section", { class: "manage-block" },
+  const rows = await db.select("tyranid_worlds", { eq: { tracker_id: tracker.id } });
+  rows.sort((a, b) =>
+    ((a.status === "devoured" ? 1 : 0) - (b.status === "devoured" ? 1 : 0)) ||
+    (a.name ?? "").localeCompare(b.name ?? ""));
+  const devoured = rows.filter((w) => w.status === "devoured").length;
+  const currencies = await loadCurrencies(tracker, tracker.faction_id);
+  const biomassCur = currencies.find((c) => /biomass/i.test(c.name ?? ""));
+  const battlesCur = currencies.find((c) => /battles played/i.test(c.name ?? ""));
+
+  const block = el("section", { class: "manage-block" },
     el("div", { class: "manage-head" },
-      el("h2", { class: "section-title" }, "Devoured worlds"),
+      el("h2", { class: "section-title" }, "Devouring Worlds"),
+      el("span", { class: "muted" }, `${devoured} world${devoured === 1 ? "" : "s"} devoured`),
       canEdit
-        ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openWorldModal(null, tracker) }, "+ World")
+        ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openWorldModal(tracker, biomassCur, battlesCur) }, "+ New world")
         : null),
     rows.length
-      ? el("div", { class: "table-wrap" }, el("table", { class: "table" },
-          el("thead", {}, el("tr", {},
-            el("th", {}, "World"), el("th", {}, "Stage"), el("th", {}, "Battles needed"),
-            el("th", {}, "Biomass needed"), el("th", {}, "Devouring"), el("th", {}, "Devoured on"), el("th", {}, ""))),
-          el("tbody", {}, ...rows.map((w) => el("tr", {},
-            el("td", { class: "td-lead" }, w.name),
-            el("td", {}, w.stage ?? ""),
-            el("td", {}, String(w.battles_needed ?? "")),
-            el("td", {}, String(w.biomass_needed ?? "")),
-            el("td", {}, w.is_devouring ? "✓" : ""),
-            el("td", {}, w.devoured_on ?? ""),
-            canEdit
-              ? el("td", {}, el("button", {
-                  class: "btn btn-sm btn-ghost", onclick: () => openWorldModal(w, tracker),
-                }, "Edit"))
-              : null)))))
-      : el("p", { class: "muted" }, "No worlds tracked yet.")));
+      ? null
+      : el("p", { class: "muted" }, "No worlds tracked yet. Generate the first world to begin the devouring."));
+  for (const w of rows) block.append(...tyranidWorldRow(w, tracker, canEdit, biomassCur, battlesCur));
+  content.append(block);
 }
 
-function openWorldModal(world, tracker) {
-  const name = el("input", { class: "input", value: world?.name ?? "" });
-  const stage = el("select", { class: "select" },
-    el("option", { value: "Invasion", selected: world?.stage === "Invasion" }, "Invasion"),
-    el("option", { value: "Predation", selected: world?.stage === "Predation" }, "Predation"),
-    el("option", { value: "Consumption", selected: world?.stage === "Consumption" }, "Consumption"));
-  const battles = el("input", { class: "input", type: "number", value: world?.battles_needed ?? "" });
-  const biomass = el("input", { class: "input", type: "number", value: world?.biomass_needed ?? "" });
-  const devouring = el("input", { type: "checkbox", checked: !!world?.is_devouring });
-  const devouredOn = el("input", { class: "input", type: "date", value: world?.devoured_on ?? "" });
-  const notes = el("textarea", { class: "input", rows: 2 });
-  notes.value = world?.notes ?? "";
-  const err = el("p", { class: "form-error", hidden: true });
-  openModal(world ? "Edit world" : "New world", el("div", {},
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "World"), name),
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Stage"), stage),
-    el("div", { class: "grid-2" },
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Battles needed"), battles),
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Biomass needed"), biomass)),
-    el("div", { class: "grid-2" },
-      el("label", { class: "check" }, devouring, "The Devouring World"),
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Devoured on"), devouredOn)),
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Notes"), notes),
-    err,
-    el("div", { class: "btn-row" },
-      world ? el("button", {
-        class: "btn btn-danger", onclick: async () => {
-          if (!(await confirmDelete("Delete this world?"))) return;
-          try { await db.remove("tyranid_worlds", { id: world.id }); closeModal(); toast("World deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
-          catch (e) { err.textContent = e.message; err.hidden = false; }
-        },
-      }, "Delete") : null,
-      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+// Dice-generated targets per world type. Biomass targets are cumulative
+// (biomass carries over between stages); battles targets are per stage.
+// Prefilled with the average roll - edit them to the actual dice results.
+const TYRANID_TYPE_DEFAULTS = {
+  Industrial: { inv_biomass: 3, inv_battles: 4, pred_biomass: 5, pred_battles: 4, cons_biomass: 8, cons_battles: 5,
+    hint: "Invasion: 3 biomass, 2D3 battles. Predation: +D3 biomass, 4 battles. Consumption: +3 biomass, 5 battles." },
+  Rural: { inv_biomass: 6, inv_battles: 2, pred_biomass: 10, pred_battles: 2, cons_biomass: 14, cons_battles: 2,
+    hint: "Invasion: 3D3 biomass, 2 battles. Predation: +2D3 biomass, D3 battles. Consumption: +2D3 biomass, D3 battles." },
+  Hive: { inv_biomass: 5, inv_battles: 4, pred_biomass: 9, pred_battles: 4, cons_biomass: 13, cons_battles: 4,
+    hint: "Invasion: D3+3 biomass, D6 battles. Predation: +2D3 biomass, D6 battles. Consumption: +D6 biomass, D6 battles." },
+};
+
+const BIOGENESIS = [
+  { name: "The Swarm Grows", cost: 2, text: "Increase your Crusade force's Supply Limit by 100 points." },
+  { name: "Rare Biomorphs", cost: 4, text: "Select one TYRANIDS CHARACTER unit; reduce the cost of the Renowned Heroes Requisition by 1RP (minimum 0RP) and use it immediately to give a model in that unit an Enhancement." },
+  { name: "Enhanced Organisms", cost: 5, text: "Select one TYRANIDS unit; it gains 5XP. Each unit can only be selected for this upgrade once per devoured world." },
+  { name: "Rapid Adaptation", cost: 5, text: "You can use the Adapted Physiology Requisition once for 0RP." },
+  { name: "Biological Resources", cost: 6, text: "Your Crusade force gains 1RP." },
+];
+
+function tyranidWorldRow(w, tracker, canEdit, biomassCur, battlesCur) {
+  const isDone = w.status === "devoured";
+  const stageIdx = Math.max(0, TYRANID_STAGES.findIndex((s) => s.name === w.stage));
+  const stage = TYRANID_STAGES[stageIdx];
+  const targets = { inv: [w.inv_biomass, w.inv_battles], pred: [w.pred_biomass, w.pred_battles], cons: [w.cons_biomass, w.cons_battles] };
+  const biomass = biomassCur?.value ?? 0;
+  const battles = battlesCur?.value ?? 0;
+  const [bioTarget, batTarget] = isDone ? [0, 0] : targets[stage.key];
+
+  // the world being devoured starts expanded; devoured worlds start collapsed
+  const body = el("div", { class: "tau-system-body", hidden: isDone });
+  const caret = el("span", { class: "tau-caret" }, isDone ? "▸" : "▾");
+  const head = el("button", {
+    class: "tau-system-head",
+    onclick: () => { body.hidden = !body.hidden; caret.textContent = body.hidden ? "▸" : "▾"; },
+  },
+    caret,
+    el("span", { class: "tau-system-name" }, w.name),
+    el("span", { class: "tau-system-temp" }, w.world_type ?? ""),
+    el("span", { class: "tau-system-progress" },
+      isDone ? `Devoured ${w.devoured_on ?? ""}` : `Stage ${stageIdx + 1} of 3 · ${stage.name}`));
+
+  body.append(el("div", { class: "tyr-stages" },
+    ...TYRANID_STAGES.map((s, i) => el("span", {
+      class: "tyr-stage"
+        + (isDone || i < stageIdx ? " done" : "")
+        + (!isDone && i === stageIdx ? " current" : ""),
+    }, (isDone || i < stageIdx ? "✓ " : "") + s.name))));
+
+  if (!isDone) {
+    body.append(el("div", {},
+      tyrProgressRow("Biomass (carries over)", biomass, bioTarget),
+      tyrProgressRow("Battles Played (this stage)", battles, batTarget)));
+    body.append(el("div", { class: "necron-bonus" },
+      el("div", { class: "necron-bonus-head" },
+        el("span", { class: "necron-bonus-name" }, stage.requisition)),
+      el("p", { class: "necron-bonus-desc" }, stage.reqText)));
+    body.append(tyrTargetsTable(w, canEdit));
+    if (canEdit) body.append(el("div", { class: "btn-row" },
       el("button", {
-        class: "btn btn-primary",
-        onclick: async () => {
-          err.hidden = true;
-          if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
-          const row = {
-            name: name.value.trim(),
-            stage: stage.value,
-            battles_needed: battles.value === "" ? null : +battles.value,
-            biomass_needed: biomass.value === "" ? null : +biomass.value,
-            is_devouring: devouring.checked,
-            devoured_on: devouredOn.value || null,
-            notes: notes.value.trim() || null,
-          };
-          try {
-            if (world) await db.update("tyranid_worlds", row, { id: world.id });
-            else await db.insert("tyranid_worlds", { ...row, tracker_id: tracker.id });
-            closeModal(); toast("World saved", "ok");
-            window.dispatchEvent(new HashChangeEvent("hashchange"));
-          } catch (e) { err.textContent = e.message; err.hidden = false; }
-        },
-      }, world ? "Save" : "Add"))));
+        class: "btn btn-sm btn-primary",
+        onclick: () => completeTyranidStage(w, stageIdx, biomass, bioTarget, battles, batTarget, battlesCur),
+      }, "Complete stage"),
+      el("button", { class: "btn btn-sm btn-ghost", onclick: () => openWorldEditModal(w) }, "Edit world")));
+  } else {
+    body.append(el("p", { class: "muted" }, `Devoured on ${w.devoured_on ?? "an unknown date"}.`));
+    body.append(tyrBiogenesis(w, canEdit, biomassCur, biomass));
+  }
+  return [el("div", { class: "tau-system-row" }, head,
+    isDone ? el("span", { class: "tag tag-honor" }, "Devoured") : null), body];
+}
+
+function tyrProgressRow(label, value, target) {
+  const pct = target > 0 ? Math.min(100, Math.round((value / target) * 100)) : 0;
+  return el("div", { class: "tyr-progress-row" },
+    el("span", { class: "tyr-progress-label" }, label),
+    el("div", { class: "tyr-bar" }, el("div", { class: "tyr-bar-fill", style: `width:${pct}%` })),
+    el("span", { class: "tyr-progress-value" }, `${value} / ${target}`));
+}
+
+function tyrTargetsTable(w, canEdit) {
+  const fields = [
+    ["Invasion", "inv_biomass", "inv_battles"],
+    ["Predation", "pred_biomass", "pred_battles"],
+    ["Consumption", "cons_biomass", "cons_battles"],
+  ];
+  const save = async (field, v) => {
+    try {
+      await db.update("tyranid_worlds", { [field]: v === "" ? null : +v }, { id: w.id });
+      toast("Target saved", "ok");
+    } catch (e) { toast(e.message ?? "Could not save", "error"); }
+  };
+  return el("div", {},
+    el("div", { class: "table-wrap" }, el("table", { class: "table" },
+      el("thead", {}, el("tr", {},
+        el("th", {}, "Stage"), el("th", {}, "Biomass target"), el("th", {}, "Battles target"))),
+      el("tbody", {}, ...fields.map(([label, bio, bat]) => el("tr", {},
+        el("td", { class: "td-lead" }, label),
+        el("td", {}, canEdit
+          ? el("input", {
+              class: "input input-sm", type: "number", value: w[bio] ?? "",
+              "aria-label": `${w.name} ${label} biomass target`,
+              onchange: (e) => save(bio, e.target.value),
+            })
+          : String(w[bio] ?? "")),
+        el("td", {}, canEdit
+          ? el("input", {
+              class: "input input-sm", type: "number", value: w[bat] ?? "",
+              "aria-label": `${w.name} ${label} battles target`,
+              onchange: (e) => save(bat, e.target.value),
+            })
+          : String(w[bat] ?? ""))))))),
+    el("p", { class: "muted", style: "font-size:12px;margin:4px 0 0" },
+      "Biomass targets are cumulative across stages; the Battles Played tally resets each stage."));
+}
+
+async function completeTyranidStage(w, stageIdx, biomass, bioTarget, battles, batTarget, battlesCur) {
+  if (bioTarget == null || batTarget == null) {
+    toast("Set this stage's Biomass and Battles targets first.", "error");
+    return;
+  }
+  if (biomass < bioTarget || battles < batTarget) {
+    toast(`Not yet: the ${TYRANID_STAGES[stageIdx].name} stage needs ${bioTarget} biomass and ${batTarget} battles (currently ${biomass} / ${battles}).`, "error");
+    return;
+  }
+  const ok = await confirmDelete(`Complete the ${TYRANID_STAGES[stageIdx].name} stage of ${w.name}?`
+    + (stageIdx === 2 ? " The world counts as devoured." : " The Battles Played tally resets to 0."));
+  if (!ok) return;
+  try {
+    if (stageIdx === 2) {
+      await db.update("tyranid_worlds", { status: "devoured", devoured_on: new Date().toISOString().slice(0, 10) }, { id: w.id });
+      toast(`${w.name} devoured! Spend Biomass on Biogenesis, then generate a new world.`, "ok");
+    } else {
+      await db.update("tyranid_worlds", { stage: TYRANID_STAGES[stageIdx + 1].name }, { id: w.id });
+      if (battlesCur) await db.update("goal_currencies", { value: 0 }, { id: battlesCur.id });
+      toast(`Stage complete - on to ${TYRANID_STAGES[stageIdx + 1].name}. Battles Played reset to 0.`, "ok");
+    }
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  } catch (e) { toast(e.message ?? "Could not save", "error"); }
+}
+
+function tyrBiogenesis(w, canEdit, biomassCur, biomass) {
+  const bought = (w.biogenesis ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const wrap = el("div", { class: "tyr-biogenesis" },
+    el("div", { class: "necron-bonus-head" },
+      el("span", { class: "necron-bonus-name" }, "Biogenesis"),
+      el("span", { class: "muted" }, `${biomass} Biomass available`)));
+  for (const u of BIOGENESIS) {
+    const has = bought.includes(u.name);
+    wrap.append(el("div", { class: "necron-bonus" + (has ? " allocated" : "") },
+      el("div", { class: "necron-bonus-head" },
+        el("span", { class: "necron-bonus-name" }, u.name),
+        el("span", { class: "tag" }, `${u.cost} Biomass`),
+        has ? el("span", { class: "tag tag-honor" }, "purchased") : null,
+        canEdit && !has
+          ? el("button", {
+              class: "btn btn-sm btn-primary",
+              onclick: async () => {
+                if (biomass < u.cost) {
+                  toast(`Needs ${u.cost} Biomass; the force has ${biomass}.`, "error");
+                  return;
+                }
+                if (!(await confirmDelete(`Spend ${u.cost} Biomass on ${u.name}?`))) return;
+                try {
+                  await db.update("tyranid_worlds", { biogenesis: [...bought, u.name].join(", ") }, { id: w.id });
+                  if (biomassCur) await db.update("goal_currencies", { value: biomass - u.cost }, { id: biomassCur.id });
+                  toast(`${u.name} purchased`, "ok");
+                  window.dispatchEvent(new HashChangeEvent("hashchange"));
+                } catch (e) { toast(e.message ?? "Could not save", "error"); }
+              },
+            }, `Spend ${u.cost} BP`)
+          : null),
+      el("p", { class: "necron-bonus-desc" }, u.text)));
+  }
+  return wrap;
 }
 
 // ---- Necrons: Awakening a Tomb World

@@ -1031,3 +1031,84 @@ th.sort-desc::after { content: "▼"; }
   padding: 8px 12px;
   margin-bottom: 8px;
 }
+
+/* ---- Tyranids: Devouring Worlds ---- */
+
+.tyr-stages {
+  display: flex;
+  gap: 6px;
+  margin: 10px 0 4px;
+  flex-wrap: wrap;
+}
+
+.tyr-stage {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted);
+  background: var(--iron-1);
+}
+
+.tyr-stage.done {
+  color: var(--moss);
+  border-color: var(--moss);
+}
+
+.tyr-stage.current {
+  color: var(--bone);
+  border-color: var(--brass);
+  background: color-mix(in srgb, var(--brass) 12%, var(--iron-1));
+}
+
+.tyr-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 0;
+  font-size: 13px;
+  color: var(--bone-dim);
+}
+
+.tyr-progress-row .tyr-progress-label {
+  width: 150px;
+  flex: none;
+  color: var(--muted);
+}
+
+.tyr-bar {
+  flex: 1;
+  height: 8px;
+  background: var(--iron-0);
+  border: 1px solid var(--line-soft);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.tyr-bar-fill {
+  height: 100%;
+  background: var(--moss);
+  border-radius: 2px;
+}
+
+.tyr-progress-row .tyr-progress-num {
+  width: 84px;
+  flex: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--bone-dim);
+}
+
+.tyr-biogenesis {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.tyr-biogenesis-note {
+  font-size: 12px;
+  color: var(--muted);
+}
