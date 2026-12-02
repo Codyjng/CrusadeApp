@@ -1008,3 +1008,26 @@ th.sort-desc::after { content: "▼"; }
 }
 .leader-tools-body { margin-top: 10px; }
 .leader-tools-body .select { max-width: 460px; }
+
+/* Necrons: Awakening a Tomb World */
+.necron-bonus-list { margin: 6px 0 14px; }
+.necron-bonus {
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  margin-bottom: 6px;
+}
+.necron-bonus.allocated {
+  border-color: var(--brass-dim);
+  background: var(--iron-2);
+}
+.necron-bonus-head { display: flex; align-items: center; gap: 10px; }
+.necron-bonus-head .btn { margin-left: auto; }
+.necron-bonus-name { font-weight: 600; color: var(--bone); }
+.necron-bonus-desc { color: var(--bone-dim); font-size: 14px; margin: 4px 0 0; }
+.necron-master {
+  border: 1px dashed var(--brass-dim);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  margin-bottom: 8px;
+}

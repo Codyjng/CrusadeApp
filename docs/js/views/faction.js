@@ -4,7 +4,7 @@
 import { db } from "../db.js";
 import { el, openModal, closeModal, toast, confirmDelete } from "../ui.js";
 import { state } from "../app.js";
-import { ensureFactionTracking, loadCurrencies } from "./faction-setup.js";
+import { ensureFactionTracking, loadCurrencies, NECRON_BONUS_CATALOG } from "./faction-setup.js";
 
 export async function render(content, forceId) {
   if (!state.campaignId) {
@@ -696,83 +696,110 @@ function openWorldModal(world, tracker) {
       }, world ? "Save" : "Add"))));
 }
 
-// ---- Necrons: system bonuses
+// ---- Necrons: Awakening a Tomb World
+// The three Systems and their Awakening Agendas, hardcoded from the Crusade
+// rules; the bonuses themselves live in necron_system_bonuses.
+const NECRON_SYSTEMS = [
+  {
+    system: "Command",
+    agenda: "Subjugation Decree",
+    agendaText: "Each time your WARLORD's unit destroys an enemy unit, your WARLORD gains 1XP. If your WARLORD gains 3XP or more in a battle as a result of this Agenda, you can select a Command System bonus to activate and must allocate 1 Awakening point to do so.",
+  },
+  {
+    system: "Reanimation",
+    agenda: "Immortal Servitude",
+    agendaText: "Keep a note of each wound recovered as a result of your Crusade army's Reanimation Protocols ability. For every 12 wounds recovered, your WARLORD gains 1XP (to a maximum of 3XP). If you recover 12 or more wounds, you can select a Reanimation System to activate and must allocate 1 Awakening point to do so.",
+  },
+  {
+    system: "Translocation",
+    agenda: "Relentless Expansion",
+    agendaText: "At the end of the battle, you can select up to three NECRONS units from your Crusade army (excluding AIRCRAFT) that are wholly within 6\" of your opponent's battlefield edge. If your opponent does not have a battlefield edge in the mission being played, you can select up to three such units that are wholly within your opponent's deployment zone instead. Each of those units gains 3XP. If three or more units gain XP as a result of this Agenda, you may select a Translocation System to activate and must allocate 1 Awakening point to do so.",
+  },
+];
+
 async function necronBlock(content, tracker, canEdit) {
-  const rows = await db.select("necron_system_bonuses", { eq: { tracker_id: tracker.id }, order: "name" });
-  content.append(el("section", { class: "manage-block" },
-    el("div", { class: "manage-head" },
-      el("h2", { class: "section-title" }, "System bonuses"),
-      canEdit
-        ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openBonusModal(null, tracker) }, "+ Bonus")
-        : null),
-    rows.length
-      ? el("div", { class: "table-wrap" }, el("table", { class: "table" },
-          el("thead", {}, el("tr", {},
-            el("th", {}, "Name"), el("th", {}, "System"), el("th", {}, "Type"), el("th", {}, "Description"), el("th", {}, ""))),
-          el("tbody", {}, ...rows.map((b) => el("tr", {},
-            el("td", { class: "td-lead" }, b.name),
-            el("td", {}, b.system ?? ""),
-            el("td", {}, b.bonus_type ?? ""),
-            el("td", {}, b.description ?? ""),
-            canEdit
-              ? el("td", {}, el("button", {
-                  class: "btn btn-sm btn-ghost", onclick: () => openBonusModal(b, tracker),
-                }, "Edit"))
-              : null)))))
-      : el("p", { class: "muted" }, "No bonuses tracked yet.")));
+  let rows = await db.select("necron_system_bonuses", { eq: { tracker_id: tracker.id }, order: "name" });
+  // catch-up: make sure this tracker has the full bonus catalog (owner or
+  // leader can insert; viewers just see what is already there)
+  if (canEdit) {
+    const have = new Set(rows.map((b) => b.name));
+    const missing = NECRON_BONUS_CATALOG.filter((c) => !have.has(c.name));
+    if (missing.length) {
+      try {
+        await db.insert("necron_system_bonuses", missing.map((c) => ({ ...c, tracker_id: tracker.id })));
+        rows = await db.select("necron_system_bonuses", { eq: { tracker_id: tracker.id }, order: "name" });
+      } catch (e) { toast(e.message ?? "Could not set up System bonuses", "error"); }
+    }
+  }
+  const allocated = rows.filter((b) => b.is_allocated).length;
+  const allIn = allocated >= 3;
+
+  const block = el("section", { class: "manage-block" },
+    el("h2", { class: "section-title" }, "Awakening a Tomb World"),
+    el("p", { class: "muted" },
+      `${allocated} of 3 Awakening points allocated. `,
+      allIn
+        ? "Master System abilities are available: using one removes D3 allocated points, which you can win back by completing Awakening Agendas again."
+        : "Allocate all three to unlock the Master System abilities."));
+
+  for (const sys of NECRON_SYSTEMS) {
+    const basics = rows.filter((b) => b.system === sys.system && b.bonus_type !== "Master");
+    const master = rows.find((b) => b.system === sys.system && b.bonus_type === "Master");
+    const sysCount = basics.filter((b) => b.is_allocated).length;
+    // a system holding an allocated point starts expanded, the rest collapsed
+    const open = sysCount > 0;
+    const body = el("div", { class: "tau-system-body", hidden: !open });
+    const caret = el("span", { class: "tau-caret" }, open ? "▾" : "▸");
+
+    const row = el("div", { class: "tau-system-row" },
+      el("button", {
+        class: "tau-system-head",
+        onclick: () => { body.hidden = !body.hidden; caret.textContent = body.hidden ? "▸" : "▾"; },
+      },
+        caret,
+        el("span", { class: "tau-system-name" }, `${sys.system} System`),
+        el("span", { class: "tau-system-temp" }, `Agenda: ${sys.agenda}`),
+        el("span", { class: "tau-system-progress" }, `${sysCount} of 3 bonuses allocated`)),
+      sysCount > 0 && allIn ? el("span", { class: "tag tag-honor" }, "Master available") : null);
+
+    body.append(
+      el("p", { class: "muted" }, sys.agendaText),
+      el("div", { class: "necron-bonus-list" },
+        ...basics.map((b) => necronBonusRow(b, canEdit))),
+      master ? necronMasterRow(master, sysCount > 0 && allIn) : null);
+
+    block.append(row, body);
+  }
+  content.append(block);
 }
 
-function openBonusModal(bonus, tracker) {
-  const name = el("input", { class: "input", value: bonus?.name ?? "" });
-  const system = el("select", { class: "select" },
-    el("option", { value: "Command", selected: bonus?.system === "Command" }, "Command"),
-    el("option", { value: "Reanimation", selected: bonus?.system === "Reanimation" }, "Reanimation"),
-    el("option", { value: "Translocation", selected: bonus?.system === "Translocation" }, "Translocation"));
-  const type = el("select", { class: "select" },
-    el("option", { value: "Basic", selected: bonus?.bonus_type === "Basic" }, "Basic"),
-    el("option", { value: "Master", selected: bonus?.bonus_type === "Master" }, "Master"));
-  const desc = el("textarea", { class: "input", rows: 3 });
-  desc.value = bonus?.description ?? "";
-  const notes = el("textarea", { class: "input", rows: 2 });
-  notes.value = bonus?.notes ?? "";
-  const err = el("p", { class: "form-error", hidden: true });
-  openModal(bonus ? "Edit bonus" : "New bonus", el("div", {},
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Name"), name),
-    el("div", { class: "grid-2" },
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "System"), system),
-      el("label", { class: "field" }, el("span", { class: "field-label" }, "Type"), type)),
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Description"), desc),
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Notes"), notes),
-    err,
-    el("div", { class: "btn-row" },
-      bonus ? el("button", {
-        class: "btn btn-danger", onclick: async () => {
-          if (!(await confirmDelete("Delete this bonus?"))) return;
-          try { await db.remove("necron_system_bonuses", { id: bonus.id }); closeModal(); toast("Bonus deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
-          catch (e) { err.textContent = e.message; err.hidden = false; }
-        },
-      }, "Delete") : null,
-      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
-      el("button", {
-        class: "btn btn-primary",
-        onclick: async () => {
-          err.hidden = true;
-          if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
-          const row = {
-            name: name.value.trim(),
-            system: system.value,
-            bonus_type: type.value,
-            description: desc.value.trim() || null,
-            notes: notes.value.trim() || null,
-          };
-          try {
-            if (bonus) await db.update("necron_system_bonuses", row, { id: bonus.id });
-            else await db.insert("necron_system_bonuses", { ...row, tracker_id: tracker.id });
-            closeModal(); toast("Bonus saved", "ok");
-            window.dispatchEvent(new HashChangeEvent("hashchange"));
-          } catch (e) { err.textContent = e.message; err.hidden = false; }
-        },
-      }, bonus ? "Save" : "Add"))));
+function necronBonusRow(b, canEdit) {
+  const head = el("div", { class: "necron-bonus-head" },
+    el("span", { class: "necron-bonus-name" }, b.name),
+    b.is_allocated ? el("span", { class: "tag tag-honor" }, "allocated") : null);
+  if (canEdit) head.append(el("button", {
+    class: "btn btn-sm " + (b.is_allocated ? "btn-ghost" : "btn-primary"),
+    onclick: async () => {
+      try {
+        await db.update("necron_system_bonuses", { is_allocated: !b.is_allocated }, { id: b.id });
+        window.dispatchEvent(new HashChangeEvent("hashchange"));
+      } catch (e) { toast(e.message ?? "Could not save", "error"); }
+    },
+  }, b.is_allocated ? "Remove point" : "Allocate point"));
+  return el("div", { class: "necron-bonus" + (b.is_allocated ? " allocated" : "") },
+    head,
+    el("p", { class: "necron-bonus-desc" }, b.description ?? ""));
+}
+
+function necronMasterRow(master, available) {
+  return el("div", { class: "necron-master" },
+    el("div", { class: "necron-bonus-head" },
+      el("span", { class: "necron-bonus-name" }, master.name),
+      el("span", { class: "tag" + (available ? " tag-honor" : "") }, available ? "Available" : "Locked")),
+    el("p", { class: "necron-bonus-desc" }, master.description ?? ""),
+    available
+      ? null
+      : el("p", { class: "muted" }, "Unlocks when all 3 Awakening points are allocated and at least one is in this System."));
 }
 
 // ---- Adeptus Custodes: endeavours (imperatives / rewards / dishonours)
