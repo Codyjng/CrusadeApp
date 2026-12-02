@@ -1172,15 +1172,21 @@ button.necron-check:hover { border-color: var(--moss); }
 .rules-explainer-head {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   background: none;
   border: none;
-  color: var(--bone-dim);
+  color: var(--brass-bright);
   cursor: pointer;
-  font-size: 13px;
+  font-family: var(--font-display);
+  font-size: 20px;
+  letter-spacing: .03em;
   padding: 6px 0;
   text-align: left;
+}
+.rules-explainer-head .tau-caret {
+  width: auto;
+  font-size: 16px;
 }
 .rules-explainer-head:hover {
   color: var(--bone);
