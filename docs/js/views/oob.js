@@ -341,6 +341,61 @@ export async function render(content) {
       }
     }
 
+    // custodes: Endeavour status beside the currency cards
+    let custodesPanel = null;
+    if (tracker) {
+      let endeavours = [];
+      try { endeavours = await db.select("custodes_endeavours", { eq: { tracker_id: tracker.id } }); } catch {}
+      if (fname.includes("custodes") || endeavours.length) {
+        const active = endeavours.find((e) => e.status === "active");
+        let imps = [];
+        if (active) {
+          try { imps = await db.select("custodes_imperatives", { eq: { endeavour_id: active.id }, order: "position" }); } catch {}
+        }
+        const done = imps.filter((i) => i.is_completed);
+        let persistent = [];
+        if (endeavours.length) {
+          try {
+            persistent = (await db.select("custodes_imperatives", { in: { endeavour_id: endeavours.map((e) => e.id) }, eq: { is_claimed: true } }))
+              .filter((i) => i.reward_kind === "persistent");
+          } catch {}
+        }
+        const activeLine = !active
+          ? null
+          : done.length === 3
+            ? "All 3 Imperatives complete"
+            : `Imperative ${done.length + 1} of 3: ${imps.find((i) => !i.is_completed)?.name ?? ""}`;
+        custodesPanel = el("div", { class: "bonus-panel" },
+          el("h3", { class: "bonus-panel-title" }, "Endeavour"),
+          active
+            ? el("ul", { class: "bonus-list" },
+                el("li", {},
+                  el("span", { class: "bonus-name" }, activeLine),
+                  el("span", { class: "bonus-right" },
+                    el("span", { class: "bonus-system" }, `${active.battles_fought ?? 0} of 9 battles fought`))),
+                ...imps.filter((i) => i.is_completed).map((i) => el("li", {},
+                  el("span", { class: "bonus-name" }, i.name),
+                  el("span", { class: "bonus-right" },
+                    el("span", { class: "bonus-system" }, "Complete")))))
+            : el("p", { class: "muted" }, "No Endeavour in progress."),
+          persistent.length
+            ? el("div", { class: "cust-oob-rewards" },
+                el("p", { class: "cust-oob-rewards-title" }, "Persistent rewards"),
+                el("ul", { class: "bonus-list" },
+                  ...persistent.map((i) => el("li", {},
+                    el("span", { class: "bonus-name" }, i.name),
+                    el("span", { class: "bonus-right" },
+                      el("button", {
+                        class: "btn-link agenda-info-link", type: "button",
+                        "aria-label": `Details for ${i.name} reward`,
+                        onclick: () => openModal(`${i.name} reward`, el("div", { class: "agenda-info" },
+                          el("p", { class: "agenda-info-type" }, "Persistent Endeavour Reward"),
+                          i.reward_text ? el("p", {}, i.reward_text) : null)),
+                      }, "info"))))))
+            : null);
+      }
+    }
+
     const cardsEl = el("div", { class: "stat-cards" },
       ...currencies.map((c) => {
         const val = el("span", { class: "stat-num" }, String(c.value ?? 0));
@@ -368,8 +423,9 @@ export async function render(content) {
           onclick: () => { location.hash = `#/faction/${forceId}`; },
         }, "Open faction page")),
       currencies.length
-        ? (bonusPanel
-            ? el("div", { class: "faction-obj-row" }, cardsEl, bonusPanel)
+        ? (bonusPanel || custodesPanel
+            ? el("div", { class: "faction-obj-row" }, cardsEl,
+                ...[bonusPanel, custodesPanel].filter(Boolean))
             : cardsEl)
         : el("p", { class: "muted" },
             "This faction tracks special crusade objectives. Open the faction page to see them.")));

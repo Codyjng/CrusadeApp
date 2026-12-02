@@ -23,7 +23,6 @@ from (values
   ('Tyranids',         'Tyranid Biomass',               0),
   ('Tyranids',         'Tyranid Battles Played',        1),
   ('Necrons',          'Necron Awakening Points',       0),
-  ('Adeptus Custodes', 'Custodes Imperative Turns Left', 0),
   ('Astra Militarum',  'Guard Battles to Play',         0),
   ('Astra Militarum',  'Guard Battles to Win',          1),
   ('Astra Militarum',  'Guard Commendation Points',     2),

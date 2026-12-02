@@ -1272,3 +1272,25 @@ button.necron-check:hover { border-color: var(--moss); }
   align-items: baseline;
   gap: 8px;
 }
+
+/* ---- Adeptus Custodes: Magisterium Lex Ultima ---- */
+.cust-endeavour { border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 14px 16px; margin: 14px 0; background: var(--iron-1); }
+.cust-endeavour-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.cust-endeavour-title { font-family: var(--font-display); font-size: 16px; color: var(--brass-bright); margin: 0; }
+.cust-sub-title { font-family: var(--font-display); font-size: 14px; color: var(--brass-bright); margin: 18px 0 6px; }
+.cust-battles { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.cust-battles-num { font-weight: 600; color: var(--bone); font-size: 14px; min-width: 56px; text-align: center; }
+.cust-battles-label { color: var(--muted); font-size: 12.5px; }
+.cust-warning { color: var(--rust); font-size: 13px; margin: 10px 0 0; }
+.cust-imp-list { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.cust-imp-pos { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 1px solid var(--line); border-radius: 50%; font-size: 12.5px; color: var(--bone-dim); flex: none; }
+.cust-imp-active { border-color: var(--brass-dim); }
+.cust-imp-reward { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+.cust-imp-reward strong { color: var(--bone-dim); font-weight: 600; }
+.cust-reward-pick { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.cust-reward-pick > span { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cust-reward-pick p { flex-basis: 100%; }
+.cust-dish-row { align-items: baseline; }
+.cust-dish-desc { display: block; color: var(--muted); font-size: 12.5px; padding: 0 0 6px; }
+.cust-oob-rewards { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+.cust-oob-rewards-title { font-family: var(--font-display); font-size: 12.5px; color: var(--brass-bright); margin: 0 0 4px; }

@@ -2,7 +2,7 @@
 // from the "Faction objectives" section on the Order of Battle page.
 // Plain tables first; graphics can come later.
 import { db } from "../db.js";
-import { el, openModal, closeModal, toast, confirmDelete } from "../ui.js";
+import { el, openModal, closeModal, toast, confirmDelete, fmtDate } from "../ui.js";
 import { state } from "../app.js";
 import { ensureFactionTracking, loadCurrencies, NECRON_BONUS_CATALOG } from "./faction-setup.js";
 
@@ -1096,78 +1096,430 @@ function necronMasterRow(master, available) {
       : el("p", { class: "muted" }, "Unlocks when all 3 Awakening points are allocated and at least one is in this System."));
 }
 
-// ---- Adeptus Custodes: endeavours (imperatives / rewards / dishonours)
+// ---- Adeptus Custodes: Magisterium Lex Ultima (Endeavours / Imperatives / Dishonours)
+
+const CUSTODES_IMPERATIVE_CATALOG = [
+  { table: "Emperor's Domain", roll: 1, name: "Emperor's Domain", description: "Some crucial heartland territories must be kept free of foes at any cost. Complete two battles where, at the end of the battle, you have more friendly units wholly within your deployment zone than enemy units (excluding AIRCRAFT).", rewardKind: "instant", rewardText: "Gain 3RP." },
+  { table: "Emperor's Domain", roll: 2, name: "Wrath of the Emperor", description: "You must embody the Emperor's fury in your wholesale destruction of the foe. Complete two battles in which you have destroyed four or more units by the start of the third battle round.", rewardKind: "instant", rewardText: "You can select two additional units to be Marked for Greatness after the battle in which you completed your final Imperative." },
+  { table: "Emperor's Domain", roll: 3, name: "Make an Example", description: "So absolute must your victory be that it sends a message to any who threaten Terra. Win a battle by more than 10 Victory points.", rewardKind: "instant", rewardText: "Every unit from your Crusade force gains 1XP." },
+  { table: "Emperor's Domain", roll: 4, name: "Vital Targets", description: "Priority threats to the Throne must be eliminated. Complete two battles in which you destroy the three units from your opponent's army with the highest points values (if one or more units are tied in this way, then the destruction of any of them counts towards this Imperative).", rewardKind: "instant", rewardText: "Gain 1RP. The unit from your Crusade army that earned the most XP from an Agenda in the battle in which you completed your final Imperative gains 5XP." },
+  { table: "Emperor's Domain", roll: 5, name: "Shadowed Directive", description: "Sometimes the Custodians must work secretly and to hidden agendas. Complete two battles in which you earned XP from an Adeptus Custodes Agenda.", rewardKind: "instant", rewardText: "Every unit in your Crusade force gains 1XP. If that unit earned XP from an Agenda in the battle in which you completed your final Imperative, it gains 2XP." },
+  { table: "Emperor's Domain", roll: 6, name: "Absolute Mastery", description: "You must display excellence in every theatre of strategy and tactics. Complete two battles in which you earned XP from non-ADEPTUS CUSTODES Agendas (such as those found in the main Crusade rules).", rewardKind: "instant", rewardText: "Your WARLORD from the battle in which you completed your final Imperative gains 5XP." },
+  { table: "Shadow of the Throne", roll: 1, name: "Shadow of the Throne", description: "Those territories claimed by the Emperor must be irrefutably uncontested. At the end of the battle both of the following are satisfied: you control three or more objective markers, and you control at least double the number of objective markers that your opponent does.", rewardKind: "persistent", rewardText: "Once per battle, you can target a friendly unit with an Adeptus Custodes Stratagem for 0CP." },
+  { table: "Shadow of the Throne", roll: 2, name: "Martial Supremacy", description: "The blood-price of defying Terra must be rendered insupportable. At the end of a battle, at least twice as many enemy units were destroyed in that battle than units from your Crusade army.", rewardKind: "persistent", rewardText: "Once per battle, you can target a friendly unit with the Fire Overwatch Stratagem or the Heroic Intervention Stratagem for 0CP." },
+  { table: "Shadow of the Throne", roll: 3, name: "Alpha Threat Confirmed", description: "Augury suggests this fiend is a direct threat to the Throne and must be destroyed! At the end of the battle, the enemy WARLORD is destroyed.", rewardKind: "instant", rewardText: "If the enemy WARLORD was destroyed in the battle in which you completed your final Imperative, the friendly unit that destroyed it gains a Battle Honour. If no friendly unit achieved this, claim the Endeavour Reward from the Wrath of the Emperor Imperative instead." },
+  { table: "Shadow of the Throne", roll: 4, name: "Annihilation", description: "Shatter this danger before it can develop. At the end of a battle, every enemy unit is destroyed, or is Below Half-strength.", rewardKind: "persistent", rewardText: "Once per battle, you can target a friendly unit with the Counter-offensive Stratagem or the Epic Challenge Stratagem for 0CP." },
+  { table: "Shadow of the Throne", roll: 5, name: "Emperor's Will Be Done", description: "Sweep the enemy aside and reclaim that which is the Emperor's. Complete two battles where, at the end of the battle, you have more friendly units wholly within your opponent's deployment zone than enemy units (excluding AIRCRAFT).", rewardKind: "persistent", rewardText: "Once per battle, you can target a friendly unit with the Command Re-roll Stratagem or the Rapid Ingress Stratagem for 0CP." },
+  { table: "Shadow of the Throne", roll: 6, name: "Inspirational Example", description: "Fight as the Emperor's true champions. At the end of the battle, two or more enemy units were destroyed by melee attacks made by an ADEPTUS CUSTODES CHARACTER model from your Crusade army.", rewardKind: "instant", rewardText: "The ADEPTUS CUSTODES CHARACTER that completed this Imperative gains a Battle Honour." },
+];
+
+const CUSTODES_DISHONOUR_CATALOG = [
+  { name: "Command in Question", description: "Select one SHIELD-CAPTAIN unit from your Crusade force. That unit gains the Disgraced Battle Scar and the Mark of Shame Battle Scar from the main Crusade rules. If your Crusade force does not contain any SHIELD-CAPTAIN units, re-roll this result." },
+  { name: "Damage Limitation", description: "Halve the XP (rounding down) that units in your Crusade force earn for a number of battles equivalent to the number of your Endeavour's Imperatives that were not completed (the previous battle counts as the first of such battles)." },
+  { name: "Petition the Tower of Hegemon", description: "Reduce your Requisition points to 0. You cannot gain Requisition points for a number of battles equivalent to the number of Imperatives of your Endeavour that were not completed (the previous battle counts as the first of such battles)." },
+];
+
+const CUSTODES_BATTLE_LIMIT = 9;
+const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
+
 async function custodesBlock(content, tracker, canEdit) {
-  const rows = await db.select("custodes_endeavours", { eq: { tracker_id: tracker.id }, order: "name" });
-  content.append(el("section", { class: "manage-block" },
-    el("div", { class: "manage-head" },
-      el("h2", { class: "section-title" }, "Endeavours"),
+  const endeavours = await db.select("custodes_endeavours", { eq: { tracker_id: tracker.id }, order: "created_at" });
+  const active = endeavours.find((e) => e.status === "active");
+  const past = endeavours.filter((e) => e.status !== "active");
+  let imps = [];
+  if (active) {
+    imps = await db.select("custodes_imperatives", { eq: { endeavour_id: active.id }, order: "position" });
+  }
+  let claimed = [];
+  if (endeavours.length) {
+    claimed = (await db.select("custodes_imperatives", { in: { endeavour_id: endeavours.map((e) => e.id) }, eq: { is_claimed: true } }))
+      .sort((a, b) => (a.created_at ?? "").localeCompare(b.created_at ?? ""));
+  }
+  const dishonours = await db.select("custodes_dishonours", { eq: { tracker_id: tracker.id }, order: "created_at" });
+
+  const block = el("section", { class: "manage-block" },
+    el("h2", { class: "section-title" }, "Magisterium Lex Ultima"),
+    el("p", { class: "muted" },
+      active
+        ? `An Endeavour is in progress: ${imps.filter((i) => i.is_completed).length} of 3 Imperatives complete.`
+        : "No Endeavour is in progress. The force may claim the Magisterium Lex Ultima before its next battle."));
+  block.append(rulesExplainer([
+    "If your force includes Trajann Valoris or any SHIELD-CAPTAIN and you are not on an Endeavour, you can claim the Magisterium Lex Ultima before a battle.",
+    "Claiming commences an Endeavour: roll three Imperatives (a D6 of 1-3 uses the Emperor's Domain table, 4-6 the Shadow of the Throne table, then a second D6 picks within it) and complete them in sequence, one at a time.",
+    "At the end of a battle, mark the active Imperative complete if you achieved it; the next Imperative then becomes active.",
+    "Complete all three to claim an Endeavour Reward: with all three done you choose which of the three rewards to take. Instant rewards apply immediately; Persistent rewards are noted below and you can select one to be active each battle, adding 1 to your Crusade points for that battle.",
+    "You can abandon an Endeavour at the end of a battle, and an Endeavour not finished within nine battles is abandoned. Abandoning means selecting a Dishonour; if two of the three Imperatives were complete, one of their two rewards is claimed at random and the other is lost.",
+  ]));
+
+  // --- Endeavour card
+  const card = el("div", { class: "cust-endeavour" });
+  if (active) {
+    const doneCount = imps.filter((i) => i.is_completed).length;
+    const atLimit = active.battles_fought >= CUSTODES_BATTLE_LIMIT;
+    const activeImp = imps.find((i) => !i.is_completed);
+
+    const battles = el("span", { class: "cust-battles-num" }, `${active.battles_fought} of ${CUSTODES_BATTLE_LIMIT}`);
+    card.append(el("div", { class: "cust-endeavour-head" },
+      el("h3", { class: "cust-endeavour-title" }, "Endeavour in progress"),
       canEdit
-        ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openEndeavourModal(null, tracker) }, "+ Endeavour")
-        : null),
-    rows.length
-      ? el("div", { class: "table-wrap" }, el("table", { class: "table" },
-          el("thead", {}, el("tr", {},
-            el("th", {}, "Name"), el("th", {}, "Kind"), el("th", {}, "Description"), el("th", {}, "Active"), el("th", {}, ""))),
-          el("tbody", {}, ...rows.map((e) => el("tr", {},
-            el("td", { class: "td-lead" }, e.name),
-            el("td", {}, e.kind ?? ""),
-            el("td", {}, e.description ?? ""),
-            el("td", {}, e.is_active ? "✓" : ""),
-            canEdit
-              ? el("td", {}, el("button", {
-                  class: "btn btn-sm btn-ghost", onclick: () => openEndeavourModal(e, tracker),
-                }, "Edit"))
-              : null)))))
-      : el("p", { class: "muted" }, "No endeavours tracked yet.")));
+        ? el("span", { class: "cust-battles" },
+            el("button", {
+              class: "step-btn", type: "button", "aria-label": "Remove a battle",
+              onclick: async () => {
+                if (active.battles_fought <= 0) return;
+                try { await db.update("custodes_endeavours", { battles_fought: active.battles_fought - 1 }, { id: active.id }); rerender(); }
+                catch (e) { toast(e.message ?? "Could not save", "error"); }
+              },
+            }, "\u2212"),
+            battles,
+            el("button", {
+              class: "step-btn", type: "button", "aria-label": "Add a battle",
+              onclick: async () => {
+                if (active.battles_fought >= CUSTODES_BATTLE_LIMIT) return;
+                try { await db.update("custodes_endeavours", { battles_fought: active.battles_fought + 1 }, { id: active.id }); rerender(); }
+                catch (e) { toast(e.message ?? "Could not save", "error"); }
+              },
+            }, "+"),
+            el("span", { class: "cust-battles-label" }, "battles fought"))
+        : battles));
+
+    if (atLimit) {
+      card.append(el("p", { class: "cust-warning" },
+        "The Endeavour has reached its nine-battle limit and is abandoned. Select a Dishonour to close it out."));
+    }
+
+    card.append(el("div", { class: "cust-imp-list" },
+      ...imps.map((imp) => custodesImpRow(imp, activeImp, atLimit, canEdit))));
+
+    const actions = el("div", { class: "btn-row" });
+    if (canEdit && doneCount === 3) {
+      actions.append(el("button", { class: "btn btn-primary", onclick: () => openCustodesClaimModal(active, imps) }, "Claim Endeavour Reward"));
+    }
+    if (canEdit) {
+      actions.append(el("button", { class: "btn btn-danger", onclick: () => openCustodesAbandonModal(active, imps) }, "Abandon Endeavour"));
+    }
+    if (actions.children.length) card.append(actions);
+  } else if (canEdit) {
+    card.append(el("p", { class: "muted" },
+      "Claiming the Magisterium Lex Ultima rolls three Imperatives that must be completed in sequence over your next battles."));
+    card.append(el("div", { class: "btn-row" },
+      el("button", { class: "btn btn-primary", onclick: () => openCustodesRollModal(tracker, endeavours) }, "Claim the Magisterium Lex Ultima")));
+  }
+  block.append(card);
+
+  // --- claimed Endeavour Rewards
+  if (claimed.length) {
+    block.append(el("div", { class: "cust-rewards" },
+      el("h3", { class: "cust-sub-title" }, "Endeavour Rewards claimed"),
+      el("p", { class: "muted" }, "Before each battle, select one Persistent reward to be active for that battle."),
+      el("ul", { class: "bonus-list" },
+        ...claimed.map((c) => el("li", {},
+          el("span", { class: "bonus-name" }, c.name),
+          el("span", { class: "bonus-right" },
+            el("span", { class: "bonus-system" }, c.reward_kind === "persistent" ? "Persistent" : "Instant"),
+            el("button", {
+              class: "btn-link agenda-info-link", type: "button",
+              "aria-label": `Details for ${c.name} reward`,
+              onclick: () => openModal(`${c.name} reward`, el("div", { class: "agenda-info" },
+                el("p", { class: "agenda-info-type" }, c.reward_kind === "persistent" ? "Persistent Endeavour Reward" : "Instant Endeavour Reward"),
+                c.reward_text ? el("p", {}, c.reward_text) : null)),
+            }, "info")))))));
+  }
+
+  // --- past Endeavours
+  if (past.length) {
+    block.append(el("div", { class: "cust-past" },
+      el("h3", { class: "cust-sub-title" }, "Past Endeavours"),
+      el("div", { class: "table-wrap" }, el("table", { class: "table" },
+        el("thead", {}, el("tr", {},
+          el("th", {}, "Status"), el("th", {}, "Battles"), el("th", {}, "Outcome"))),
+        el("tbody", {}, ...past.map((e) => el("tr", {},
+          el("td", { class: "td-lead" }, e.status === "completed" ? "Completed" : "Abandoned"),
+          el("td", {}, `${e.battles_fought ?? 0}`),
+          el("td", {}, e.outcome ?? ""))))))));
+  }
+
+  // --- Dishonours
+  const dishBlock = el("div", { class: "cust-dishonours" },
+    el("div", { class: "manage-head" },
+      el("h3", { class: "cust-sub-title" }, "Dishonours"),
+      canEdit && dishonours.length
+        ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openCustodesDishonourModal(tracker) }, "+ Dishonour")
+        : null));
+  if (dishonours.length) {
+    dishBlock.append(el("ul", { class: "bonus-list" },
+      ...dishonours.map((d) => el("li", { class: "cust-dish-row" },
+        el("span", { class: "bonus-name" }, d.name),
+        el("span", { class: "bonus-right" },
+          el("span", { class: "bonus-system" }, d.created_at ? fmtDate(d.created_at) : ""),
+          canEdit
+            ? el("button", {
+                class: "btn-link agenda-info-link", type: "button", "aria-label": `Details for ${d.name}`,
+                onclick: () => openModal(d.name, el("div", { class: "agenda-info" },
+                  el("p", { class: "agenda-info-type" }, "Dishonour"),
+                  d.description ? el("p", {}, d.description) : null)),
+              }, "info")
+            : null,
+          canEdit
+            ? el("button", {
+                class: "btn-link agenda-info-link", type: "button",
+                onclick: async () => {
+                  if (!(await confirmDelete(`Remove the Dishonour "${d.name}" from the log?`))) return;
+                  try { await db.remove("custodes_dishonours", { id: d.id }); toast("Dishonour removed", "ok"); rerender(); }
+                  catch (e) { toast(e.message ?? "Could not save", "error"); }
+                },
+              }, "remove")
+            : null))),
+      ...dishonours.map((d) => (d.description
+        ? el("li", { class: "cust-dish-desc" }, d.description)
+        : null))));
+  } else {
+    dishBlock.append(el("p", { class: "muted" }, "No Dishonours recorded."));
+    if (canEdit) {
+      dishBlock.append(el("button", { class: "btn btn-sm btn-primary", onclick: () => openCustodesDishonourModal(tracker) }, "+ Dishonour"));
+    }
+  }
+  block.append(dishBlock);
+
+  content.append(block);
 }
 
-function openEndeavourModal(endeavour, tracker) {
-  const name = el("input", { class: "input", value: endeavour?.name ?? "" });
-  const kind = el("select", { class: "select" },
-    el("option", { value: "imperative", selected: endeavour?.kind === "imperative" }, "Imperative"),
-    el("option", { value: "reward", selected: endeavour?.kind === "reward" }, "Reward"),
-    el("option", { value: "dishonour", selected: endeavour?.kind === "dishonour" }, "Dishonour"));
-  const desc = el("textarea", { class: "input", rows: 3 });
-  desc.value = endeavour?.description ?? "";
-  const active = el("input", { type: "checkbox", checked: !!endeavour?.is_active });
+function custodesImpRow(imp, activeImp, atLimit, canEdit) {
+  const isActive = activeImp && activeImp.id === imp.id;
+  const tag = imp.is_completed
+    ? el("span", { class: "tag tag-honor" }, "Complete")
+    : isActive
+      ? el("span", { class: "tag" }, "Active")
+      : el("span", { class: "tag" }, "Waiting");
+  const head = el("div", { class: "necron-bonus-head" },
+    el("span", { class: "cust-imp-pos" }, `${imp.position}`),
+    el("span", { class: "necron-bonus-name" }, imp.name),
+    tag,
+    el("span", { class: "bonus-system" }, imp.reward_kind === "persistent" ? "Persistent reward" : "Instant reward"));
+  const row = el("div", { class: "necron-bonus cust-imp" + (imp.is_completed ? " allocated" : "") + (isActive ? " cust-imp-active" : "") },
+    head,
+    el("p", { class: "necron-bonus-desc" }, imp.description ?? ""),
+    imp.reward_text
+      ? el("p", { class: "cust-imp-reward" }, el("strong", {}, "Reward: "), imp.reward_text)
+      : null);
+  if (canEdit && isActive && !atLimit) {
+    row.append(el("div", { class: "btn-row" },
+      el("button", {
+        class: "btn btn-sm btn-primary",
+        onclick: async () => {
+          try { await db.update("custodes_imperatives", { is_completed: true }, { id: imp.id }); rerender(); }
+          catch (e) { toast(e.message ?? "Could not save", "error"); }
+        },
+      }, "Mark complete")));
+  }
+  return row;
+}
+
+async function openCustodesRollModal(tracker, endeavours) {
+  // the same Imperative cannot be determined for more than one Endeavour;
+  // exclude everything already rolled, unless too few Imperatives would remain
+  let usedNames = new Set();
+  if (endeavours.length) {
+    try {
+      const past = await db.select("custodes_imperatives", { in: { endeavour_id: endeavours.map((e) => e.id) } });
+      usedNames = new Set(past.map((i) => i.name));
+    } catch {}
+  }
+  const canExclude = CUSTODES_IMPERATIVE_CATALOG.filter((c) => !usedNames.has(c.name)).length >= 3;
+  const roll = () => {
+    const picked = [];
+    let guard = 0;
+    while (picked.length < 3 && guard < 500) {
+      guard++;
+      const tableRoll = 1 + Math.floor(Math.random() * 6);
+      const tableName = tableRoll <= 3 ? "Emperor's Domain" : "Shadow of the Throne";
+      const roll6 = 1 + Math.floor(Math.random() * 6);
+      const entry = CUSTODES_IMPERATIVE_CATALOG.find((c) => c.table === tableName && c.roll === roll6);
+      if (!entry) continue;
+      if (picked.some((p) => p.name === entry.name)) continue;
+      if (canExclude && usedNames.has(entry.name)) continue;
+      picked.push(entry);
+    }
+    return picked;
+  };
+
+  let picked = roll();
+  const list = el("div", { class: "cust-imp-list" });
+  const renderPicked = () => {
+    list.replaceChildren(...picked.map((imp, i) => el("div", { class: "necron-bonus cust-imp" },
+      el("div", { class: "necron-bonus-head" },
+        el("span", { class: "cust-imp-pos" }, `${i + 1}`),
+        el("span", { class: "necron-bonus-name" }, imp.name),
+        el("span", { class: "bonus-system" }, imp.table)),
+      el("p", { class: "necron-bonus-desc" }, imp.description),
+      el("p", { class: "cust-imp-reward" },
+        el("strong", {}, `${imp.reward_kind === "persistent" ? "Persistent" : "Instant"} reward: `),
+        imp.rewardText))));
+  };
+  renderPicked();
+
   const err = el("p", { class: "form-error", hidden: true });
-  openModal(endeavour ? "Edit endeavour" : "New endeavour", el("div", {},
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Name"), name),
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Kind"), kind),
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Description"), desc),
-    el("label", { class: "check" }, active, "Active"),
+  openModal("Claim the Magisterium Lex Ultima", el("div", {},
+    el("p", { class: "muted" }, "Three Imperatives have been rolled. They must be completed in this order."),
+    list,
     err,
     el("div", { class: "btn-row" },
-      endeavour ? el("button", {
-        class: "btn btn-danger", onclick: async () => {
-          if (!(await confirmDelete("Delete this endeavour?"))) return;
-          try { await db.remove("custodes_endeavours", { id: endeavour.id }); closeModal(); toast("Endeavour deleted", "ok"); window.dispatchEvent(new HashChangeEvent("hashchange")); }
-          catch (e) { err.textContent = e.message; err.hidden = false; }
+      el("button", { class: "btn", onclick: () => { picked = roll(); renderPicked(); } }, "Roll again"),
+      el("button", {
+        class: "btn btn-primary",
+        onclick: async () => {
+          err.hidden = true;
+          try {
+            const endeavours2 = await db.select("custodes_endeavours", { eq: { tracker_id: tracker.id } });
+            if (endeavours2.some((e) => e.status === "active")) {
+              err.textContent = "An Endeavour is already in progress.";
+              err.hidden = false;
+              return;
+            }
+            const created = await db.insert("custodes_endeavours", { tracker_id: tracker.id, status: "active", battles_fought: 0 });
+            const endeavour = Array.isArray(created) ? created[0] : created;
+            await db.insert("custodes_imperatives", picked.map((imp, i) => ({
+              endeavour_id: endeavour.id,
+              position: i + 1,
+              name: imp.name,
+              description: imp.description,
+              is_completed: false,
+              reward_kind: imp.rewardKind,
+              reward_text: imp.rewardText,
+              is_claimed: false,
+            })));
+            closeModal();
+            toast("Endeavour commenced", "ok");
+            rerender();
+          } catch (e) { err.textContent = e.message ?? "Could not save"; err.hidden = false; }
         },
-      }, "Delete") : null,
+      }, "Commence Endeavour"))));
+}
+
+function openCustodesClaimModal(active, imps) {
+  const done = imps.filter((i) => i.is_completed);
+  const err = el("p", { class: "form-error", hidden: true });
+  let chosen = done[0]?.id ?? null;
+  const options = done.map((imp) => {
+    const radio = el("input", { type: "radio", name: "custodes-reward", checked: imp.id === chosen });
+    radio.addEventListener("change", () => { chosen = imp.id; });
+    return el("div", { class: "necron-bonus cust-imp" },
+      el("label", { class: "cust-reward-pick" },
+        radio,
+        el("span", {},
+          el("span", { class: "necron-bonus-name" }, imp.name),
+          el("span", { class: "bonus-system" }, imp.reward_kind === "persistent" ? "Persistent" : "Instant")),
+        el("p", { class: "cust-imp-reward" }, imp.reward_text ?? "")));
+  });
+  openModal("Claim Endeavour Reward", el("div", {},
+    el("p", { class: "muted" }, "All three Imperatives are complete: choose which reward to claim."),
+    ...options,
+    err,
+    el("div", { class: "btn-row" },
       el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
       el("button", {
         class: "btn btn-primary",
         onclick: async () => {
           err.hidden = true;
-          if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
-          const row = {
-            name: name.value.trim(),
-            kind: kind.value,
-            description: desc.value.trim() || null,
-            is_active: active.checked,
-          };
+          const imp = done.find((i) => i.id === chosen);
+          if (!imp) { err.textContent = "Select a reward."; err.hidden = false; return; }
           try {
-            if (endeavour) await db.update("custodes_endeavours", row, { id: endeavour.id });
-            else await db.insert("custodes_endeavours", { ...row, tracker_id: tracker.id });
-            closeModal(); toast("Endeavour saved", "ok");
-            window.dispatchEvent(new HashChangeEvent("hashchange"));
-          } catch (e) { err.textContent = e.message; err.hidden = false; }
+            await db.update("custodes_imperatives", { is_claimed: true }, { id: imp.id });
+            await db.update("custodes_endeavours", {
+              status: "completed",
+              outcome: `Completed all 3 Imperatives - claimed the ${imp.name} reward`,
+            }, { id: active.id });
+            closeModal();
+            toast("Endeavour Reward claimed", "ok");
+            rerender();
+          } catch (e) { err.textContent = e.message ?? "Could not save"; err.hidden = false; }
         },
-      }, endeavour ? "Save" : "Add"))));
+      }, "Claim reward"))));
 }
 
+function openCustodesAbandonModal(active, imps) {
+  const done = imps.filter((i) => i.is_completed);
+  const err = el("p", { class: "form-error", hidden: true });
+  let chosen = CUSTODES_DISHONOUR_CATALOG[0].name;
+  const options = CUSTODES_DISHONOUR_CATALOG.map((d) => {
+    const radio = el("input", { type: "radio", name: "custodes-dishonour", checked: d.name === chosen });
+    radio.addEventListener("change", () => { chosen = d.name; });
+    return el("div", { class: "necron-bonus cust-imp" },
+      el("label", { class: "cust-reward-pick" },
+        radio,
+        el("span", { class: "necron-bonus-name" }, d.name)),
+      el("p", { class: "necron-bonus-desc" }, d.description));
+  });
+  const note = done.length === 2
+    ? el("p", { class: "muted" }, "Two of three Imperatives were completed: one of their two rewards is claimed at random, the other is lost.")
+    : null;
+  openModal("Abandon Endeavour", el("div", {},
+    el("p", { class: "muted" }, "Abandoning an Endeavour brings Dishonour. Select the Dishonour your force suffers:"),
+    ...options,
+    note,
+    err,
+    el("div", { class: "btn-row" },
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", {
+        class: "btn btn-danger",
+        onclick: async () => {
+          err.hidden = true;
+          const dish = CUSTODES_DISHONOUR_CATALOG.find((d) => d.name === chosen);
+          try {
+            let outcome = `Abandoned with ${done.length} of 3 Imperatives complete - Dishonour: ${dish.name}`;
+            if (done.length === 2) {
+              const kept = done[Math.floor(Math.random() * done.length)];
+              const lost = done.find((i) => i.id !== kept.id);
+              await db.update("custodes_imperatives", { is_claimed: true }, { id: kept.id });
+              outcome += ` - kept the ${kept.name} reward, lost the ${lost.name} reward`;
+            }
+            await db.insert("custodes_dishonours", {
+              tracker_id: active.tracker_id,
+              name: dish.name,
+              description: dish.description,
+            });
+            await db.update("custodes_endeavours", { status: "abandoned", outcome }, { id: active.id });
+            closeModal();
+            toast("Endeavour abandoned", "ok");
+            rerender();
+          } catch (e) { err.textContent = e.message ?? "Could not save"; err.hidden = false; }
+        },
+      }, "Abandon Endeavour"))));
+}
+
+function openCustodesDishonourModal(tracker) {
+  const name = el("select", { class: "select" },
+    ...CUSTODES_DISHONOUR_CATALOG.map((d) => el("option", { value: d.name }, d.name)));
+  const detail = el("textarea", { class: "input", rows: 3 });
+  detail.value = CUSTODES_DISHONOUR_CATALOG[0].description;
+  name.addEventListener("change", () => {
+    detail.value = CUSTODES_DISHONOUR_CATALOG.find((d) => d.name === name.value)?.description ?? "";
+  });
+  const err = el("p", { class: "form-error", hidden: true });
+  openModal("Record Dishonour", el("div", {},
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Dishonour"), name),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Effect"), detail),
+    err,
+    el("div", { class: "btn-row" },
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", {
+        class: "btn btn-primary",
+        onclick: async () => {
+          err.hidden = true;
+          if (!name.value) { err.textContent = "Select a Dishonour."; err.hidden = false; return; }
+          try {
+            await db.insert("custodes_dishonours", {
+              tracker_id: tracker.id,
+              name: name.value,
+              description: detail.value.trim() || null,
+            });
+            closeModal();
+            toast("Dishonour recorded", "ok");
+            rerender();
+          } catch (e) { err.textContent = e.message ?? "Could not save"; err.hidden = false; }
+        },
+      }, "Record"))));
+}
 // ---- Astra Militarum: commendations and logistics entries (force-scoped)
 async function amBlock(content, force, canEdit) {
   const [comms, logistics] = await Promise.all([
