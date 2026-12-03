@@ -84,3 +84,25 @@ export async function loadCurrencies(tracker, factionId) {
     (a.name ?? "").localeCompare(b.name ?? ""));
   return rows;
 }
+
+// Astra Militarum logistics categories: 0 points = deficiency, 1 = no effect,
+// 2 = surplus. Shared by the faction page and the order-of-battle panel.
+export const AM_LOGISTICS = [
+  { key: "lexmechanicus", label: "Lexmechanicus",
+    blurb: "The communications infrastructure and planning resources the Departmento Munitorum can bring to bear.",
+    surplus: "When selecting Agendas for a battle, you can select one additional Astra Militarum Agenda to be active for that battle in addition to any others selected.",
+    deficiency: "Each time an OFFICER from your army issues an Order, roll one D6: on a 1, that Order is not issued." },
+  { key: "materiel", label: "Materiel",
+    blurb: "How much ammunition and fuel you can call upon to replenish your army.",
+    surplus: "Each time an ASTRA MILITARUM unit from your army is selected to shoot, you can re-roll one Hit roll when resolving that unit's attacks.",
+    deficiency: "Subtract 2\" from the Move characteristic of ASTRA MILITARUM VEHICLE models from your Crusade force." },
+  { key: "tithe_pool", label: "Tithe Pool",
+    blurb: "How many fresh recruits you have access to, a crucial resource for replacing those lost in the toughest battles.",
+    surplus: "In your Command phase, 1 destroyed model (excluding CHARACTERS) is returned to each REGIMENT INFANTRY unit from your army that is on the battlefield and not at its Starting Strength.",
+    deficiency: "In your Command phase, if your WARLORD is not on the battlefield, you do not gain a Command point." },
+  { key: "morale", label: "Morale",
+    blurb: "Everything from access to inspiring propaganda to how many rations each soldier receives.",
+    surplus: "Improve the Leadership characteristic of ASTRA MILITARUM models in your Crusade force by 1.",
+    deficiency: "You cannot use the Insane Bravery Stratagem." },
+];
+export const amLogTag = (n) => (n === 2 ? "Surplus" : n === 0 ? "Deficiency" : "No effect");

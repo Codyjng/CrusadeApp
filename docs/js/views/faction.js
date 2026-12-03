@@ -4,7 +4,7 @@
 import { db } from "../db.js";
 import { el, openModal, closeModal, toast, confirmDelete, fmtDate } from "../ui.js";
 import { state } from "../app.js";
-import { ensureFactionTracking, loadCurrencies, NECRON_BONUS_CATALOG } from "./faction-setup.js";
+import { ensureFactionTracking, loadCurrencies, NECRON_BONUS_CATALOG, AM_LOGISTICS, amLogTag } from "./faction-setup.js";
 
 export async function render(content, forceId) {
   if (!state.campaignId) {
@@ -1651,24 +1651,6 @@ function openCustodesAbandonModal(active, imps) {
 }
 
 // ---- Astra Militarum: tours of duty, logistics and commendations (tracker-scoped)
-const AM_LOGISTICS = [
-  { key: "lexmechanicus", label: "Lexmechanicus",
-    blurb: "The communications infrastructure and planning resources the Departmento Munitorum can bring to bear.",
-    surplus: "When selecting Agendas for a battle, you can select one additional Astra Militarum Agenda to be active for that battle in addition to any others selected.",
-    deficiency: "Each time an OFFICER from your army issues an Order, roll one D6: on a 1, that Order is not issued." },
-  { key: "materiel", label: "Materiel",
-    blurb: "How much ammunition and fuel you can call upon to replenish your army.",
-    surplus: "Each time an ASTRA MILITARUM unit from your army is selected to shoot, you can re-roll one Hit roll when resolving that unit's attacks.",
-    deficiency: "Subtract 2\" from the Move characteristic of ASTRA MILITARUM VEHICLE models from your Crusade force." },
-  { key: "tithe_pool", label: "Tithe Pool",
-    blurb: "How many fresh recruits you have access to, a crucial resource for replacing those lost in the toughest battles.",
-    surplus: "In your Command phase, 1 destroyed model (excluding CHARACTERS) is returned to each REGIMENT INFANTRY unit from your army that is on the battlefield and not at its Starting Strength.",
-    deficiency: "In your Command phase, if your WARLORD is not on the battlefield, you do not gain a Command point." },
-  { key: "morale", label: "Morale",
-    blurb: "Everything from access to inspiring propaganda to how many rations each soldier receives.",
-    surplus: "Improve the Leadership characteristic of ASTRA MILITARUM models in your Crusade force by 1.",
-    deficiency: "You cannot use the Insane Bravery Stratagem." },
-];
 
 const AM_PERSONAL_COMMENDATIONS = [
   { name: "Sacrificus Tempestus", cost: 1, units: "TEMPESTUS SCIONS unit only",
@@ -1736,7 +1718,6 @@ const AM_REGIMENTAL_COMMENDATIONS = [
     extra: "Surplus (Tithe Pool): REGIMENT units gain 2XP from Battle Experience instead of 1XP. Deficiency (Morale): at the end of the battle, unless you are the victor, you do not receive a Requisition point for playing a battle." },
 ];
 
-const amLogTag = (n) => (n === 2 ? "Surplus" : n === 0 ? "Deficiency" : "No effect");
 
 function amLogInfoModal(cat, value) {
   openModal(`${cat.label} logistics`, el("div", { class: "agenda-info" },
@@ -1770,7 +1751,7 @@ async function amBlock(content, tracker, canEdit) {
       active
         ? `A Tour of Duty is in progress: ${active.battles_left ?? 0} battles and ${active.victories_left ?? 0} victories remaining.`
         : "No Tour of Duty is in progress. Begin one before the force's next battle."));
-  block.append(rulesExplainer([
+  content.append(rulesExplainer([
     "Each Tour of Duty lasts a rolled number of battles (D6+4) and requires a number of victories (D3+2). After each battle, reduce the battles remaining by 1, and the victories remaining by 1 as well if you won.",
     "When both counts reach 0 the tour is complete: spend Commendation points on the force (any left unspent are lost), then begin a new tour.",
     "Each battle fought earns 1 Commendation point, or D3 if you won it. Agendas can earn more.",
@@ -1809,17 +1790,36 @@ async function amBlock(content, tracker, canEdit) {
         : el("span", { class: "cust-battles-num" },
             `${active.battles_left ?? 0} battles left, ${active.victories_left ?? 0} victories left`)));
 
-    card.append(el("div", { class: "am-log-chips" },
+    const setLog = async (key, next) => {
+      const v = Math.max(0, Math.round(next) || 0);
+      if (v === (active[key] ?? 0)) return;
+      active[key] = v;
+      try { await db.update("am_tours", { [key]: v }, { id: active.id }); rerender(); }
+      catch (e) { toast(e.message ?? "Could not save", "error"); }
+    };
+
+    card.append(el("div", { class: "am-log-rows" },
       ...AM_LOGISTICS.map((cat) => {
         const v = active[cat.key] ?? 0;
-        return el("span", { class: `am-log-chip am-log-${v === 2 ? "surplus" : v === 0 ? "deficiency" : "even"}` },
-          el("span", { class: "am-log-chip-name" }, cat.label),
-          el("span", { class: "am-log-chip-value" }, `${v} \u00b7 ${amLogTag(v)}`),
-          el("button", {
-            class: "btn-link agenda-info-link", type: "button",
-            "aria-label": `Details for ${cat.label} logistics`,
-            onclick: () => amLogInfoModal(cat, v),
-          }, "info"));
+        const effect = v === 2 ? `Surplus: ${cat.surplus}`
+          : v === 0 ? `Deficiency: ${cat.deficiency}`
+          : "No effect this tour.";
+        return el("div", { class: `am-log-row am-log-${v === 2 ? "surplus" : v === 0 ? "deficiency" : "even"}` },
+          el("div", { class: "am-log-row-head" },
+            canEdit
+              ? el("span", { class: "cust-battles" },
+                  el("button", { class: "step-btn", type: "button", "aria-label": `Remove a ${cat.label} point`, onclick: () => setLog(cat.key, v - 1) }, "\u2212"),
+                  el("span", { class: "am-log-count" }, String(v)),
+                  el("button", { class: "step-btn", type: "button", "aria-label": `Add a ${cat.label} point`, onclick: () => setLog(cat.key, v + 1) }, "+"))
+              : el("span", { class: "am-log-count" }, String(v)),
+            el("span", { class: "am-log-chip-name" }, cat.label),
+            el("span", { class: `tag${v === 2 ? " tag-honor" : v === 0 ? " tag-scar" : ""}` }, amLogTag(v)),
+            el("button", {
+              class: "btn-link agenda-info-link", type: "button",
+              "aria-label": `Details for ${cat.label} logistics`,
+              onclick: () => amLogInfoModal(cat, v),
+            }, "info")),
+          el("p", { class: "am-log-effect" }, effect));
       })));
 
     if (canEdit && (active.battles_left ?? 0) === 0 && (active.victories_left ?? 0) === 0) {

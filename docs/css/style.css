@@ -1307,10 +1307,13 @@ button.necron-check:hover { border-color: var(--moss); }
 .step-input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 /* Astra Militarum: tours of duty and commendations */
 .am-tour-counts { display: flex; gap: 24px; flex-wrap: wrap; }
-.am-log-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
-.am-log-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 4px 8px; font-size: 13px; background: var(--iron-1); }
+.am-log-rows { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.am-log-row { border: 1px solid var(--line-soft); border-radius: var(--radius); padding: 8px 10px; background: var(--iron-1); }
 .am-log-chip-name { font-family: var(--font-display); color: var(--bone); }
-.am-log-chip-value { color: var(--muted); }
+.am-log-row-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.am-log-count { min-width: 20px; text-align: center; font-weight: 500; color: var(--bone); }
+.am-log-effect { margin: 6px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.am-log-oob-effect { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .am-log-surplus { border-color: var(--moss); }
 .am-log-deficiency { border-color: var(--rust); }
 .am-log-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }

@@ -5,7 +5,7 @@ import { state, selectCampaign } from "../app.js";
 import { openBattleModal } from "./battle-modal.js";
 import { openUnitModal } from "./unit-modal.js";
 import { openCopyUnits } from "./copy-units.js";
-import { ensureFactionTracking, loadCurrencies } from "./faction-setup.js";
+import { ensureFactionTracking, loadCurrencies, AM_LOGISTICS, amLogTag } from "./faction-setup.js";
 
 // Units section view: "cards" or "list", remembered per browser
 let unitView = "cards";
@@ -493,8 +493,6 @@ export async function render(content) {
       try { tours = await db.select("am_tours", { eq: { tracker_id: tracker.id } }); } catch {}
       if (fname.includes("militarum") || tours.length) {
         const active = tours.find((t) => t.status === "active");
-        const tag = (v) => (v === 2 ? "Surplus" : v === 0 ? "Deficiency" : "No effect");
-        const cats = [["lexmechanicus", "Lexmechanicus"], ["materiel", "Materiel"], ["tithe_pool", "Tithe Pool"], ["morale", "Morale"]];
         amPanel = el("div", { class: "bonus-panel" },
           el("h3", { class: "bonus-panel-title" }, "Tour of Duty"),
           active
@@ -504,11 +502,17 @@ export async function render(content) {
                   el("span", { class: "bonus-right" },
                     el("span", { class: "bonus-system" },
                       `${active.battles_left ?? 0} battles left, ${active.victories_left ?? 0} victories left`))),
-                el("li", {},
-                  el("span", { class: "bonus-name" }, "Logistics"),
-                  el("span", { class: "bonus-right" },
-                    el("span", { class: "bonus-system" },
-                      cats.map(([k, l]) => `${l} ${active[k] ?? 0} (${tag(active[k] ?? 0)})`).join(", ")))))
+                ...AM_LOGISTICS.map((cat) => {
+                  const v = active[cat.key] ?? 0;
+                  const effect = v === 2 ? `Surplus: ${cat.surplus}`
+                    : v === 0 ? `Deficiency: ${cat.deficiency}`
+                    : "No effect";
+                  return el("li", {},
+                    el("span", { class: "bonus-name" }, cat.label),
+                    el("span", { class: "bonus-right" },
+                      el("span", { class: "bonus-system" }, `${v} \u00b7 ${amLogTag(v)}`)),
+                    el("span", { class: "am-log-oob-effect" }, effect));
+                }))
             : el("p", { class: "muted" }, "No Tour of Duty in progress."));
       }
     }
