@@ -302,7 +302,6 @@ async function tauBlock(content, tracker, canEdit, force) {
                 ? el("button", {
                     class: "btn btn-sm btn-ghost",
                     onclick: async () => {
-                      if (!(await confirmDelete(`Release ${p.name}? This clears its conquered status${p.added_to_supply_line ? " and removes it from the supply lines" : ""}. Points already spent are not refunded.`))) return;
                       try {
                         await db.update("tau_planets", { assimilated: false, razed: false, conquered_by_tracker: null, added_to_supply_line: false }, { id: p.id });
                         toast(`${p.name} released`, "ok");
