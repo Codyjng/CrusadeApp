@@ -5,7 +5,7 @@ import { el } from "../ui.js";
 import { state } from "../app.js";
 import { rankFor, rankName } from "./oob.js";
 
-let allFilter = { search: "", active: "", sort: "" };
+let allFilter = { search: "", active: "", force: "", sort: "" };
 let allView = "cards";
 try { allView = localStorage.getItem("crusade.allUnitsView") ?? "cards"; } catch {}
 
@@ -112,6 +112,10 @@ export async function render(content) {
     el("option", { value: "" }, "All"),
     el("option", { value: "active", selected: allFilter.active === "active" }, "Active"),
     el("option", { value: "reserve", selected: allFilter.active === "reserve" }, "Reserve"));
+  const forceSel = el("select", { class: "select select-sm", "aria-label": "Filter by order of battle",
+    onchange: (e) => { allFilter.force = e.target.value; rebuildGrid(); } },
+    el("option", { value: "" }, "All forces"),
+    ...forces.map((f) => el("option", { value: f.id, selected: allFilter.force === f.id }, f.name)));
   const sortSel = el("select", { class: "select select-sm", "aria-label": "Sort units",
     onchange: (e) => { allFilter.sort = e.target.value; rebuildGrid(); } },
     el("option", { value: "", selected: !allFilter.sort }, "Name (A-Z)"),
@@ -124,14 +128,14 @@ export async function render(content) {
     el("option", { value: "cp-asc", selected: allFilter.sort === "cp-asc" }, "Crusade pts ↑"));
   const clearBtn = el("button", { class: "btn btn-sm btn-ghost", hidden: true,
     onclick: () => {
-      allFilter = { search: "", active: "", sort: "" };
-      unitSearch.value = ""; activeSel.value = ""; sortSel.value = "";
+      allFilter = { search: "", active: "", force: "", sort: "" };
+      unitSearch.value = ""; activeSel.value = ""; forceSel.value = ""; sortSel.value = "";
       rebuildGrid();
     },
   }, "Clear filters");
   const countLabel = el("span", { class: "units-count" });
   const toolbar = el("div", { class: "units-toolbar" },
-    unitSearch, activeSel, sortSel, clearBtn, countLabel, viewToggle);
+    unitSearch, activeSel, forceSel, sortSel, clearBtn, countLabel, viewToggle);
 
   const grid = el("div", { class: "unit-grid" });
   const setView = (v) => {
@@ -152,6 +156,7 @@ export async function render(content) {
     }
     if (allFilter.active === "active") shown = shown.filter((u) => u.is_active);
     if (allFilter.active === "reserve") shown = shown.filter((u) => !u.is_active);
+    if (allFilter.force) shown = shown.filter((u) => u.force_id === allFilter.force);
     if (allFilter.sort) {
       const [field, d] = allFilter.sort.split("-");
       const m = d === "asc" ? 1 : -1;
@@ -160,7 +165,7 @@ export async function render(content) {
       else if (field === "cp") shown = [...shown].sort((a, b) => m * (unitCp(a) - unitCp(b)));
       else shown = [...shown].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
     } else shown = [...shown].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? ""));
-    clearBtn.hidden = !allFilter.search && !allFilter.active && !allFilter.sort;
+    clearBtn.hidden = !allFilter.search && !allFilter.active && !allFilter.force && !allFilter.sort;
     countLabel.textContent = `${shown.length} of ${units.length}`;
     grid.replaceChildren();
     const groups = {};
