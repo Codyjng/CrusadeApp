@@ -186,7 +186,7 @@ function rulesExplainer(items, subcard) {
 }
 async function tauBlock(content, tracker, canEdit, force) {
   const [systems, temperaments, templates, targeted, conquered] = await Promise.all([
-    db.select("tau_systems", { eq: { tracker_id: tracker.id }, order: "created_at" }),
+    db.select("tau_systems", { eq: { tracker_id: tracker.id }, order: "created_at", asc: false }),
     db.select("tau_system_temperaments", { order: "dice_roll" }),
     db.select("tau_planet_templates", { order: "name" }),
     db.select("tau_planets", { eq: { targeted_by_tracker: tracker.id }, order: "name" }),
@@ -233,6 +233,7 @@ async function tauBlock(content, tracker, canEdit, force) {
   const systemsBlock = el("section", { class: "manage-block" },
     el("div", { class: "manage-head" },
       el("h2", { class: "section-title" }, "Systems"),
+      el("span", { class: "muted" }, "Only one system can be active at a time."),
       el("button", { class: "btn btn-sm btn-primary", onclick: () => openSystemModal(temperaments, templates, tracker, null) }, "+ System")));
 
   for (const s of systems) {
@@ -271,10 +272,38 @@ async function tauBlock(content, tracker, canEdit, force) {
         el("span", { class: "tau-system-progress" }, `${conqueredCount} of ${s.planet_target} planets conquered`),
         supplyText ? el("span", { class: "tau-system-supply", title: supplyText }, truncLine(supplyText)) : null,
         s.is_active ? el("span", { class: "tag tag-honor" }, "active") : null),
+      canEdit && !s.is_active
+        ? el("button", {
+            class: "btn btn-sm btn-ghost",
+            onclick: async () => {
+              try {
+                for (const other of systems) {
+                  if (other.is_active) await db.update("tau_systems", { is_active: false }, { id: other.id });
+                }
+                await db.update("tau_systems", { is_active: true }, { id: s.id });
+                toast(`${s.name} is now the active system`, "ok");
+                window.dispatchEvent(new HashChangeEvent("hashchange"));
+              } catch (e) { toast(e.message ?? "Could not save", "error"); }
+            },
+          }, "Make active")
+        : null,
       el("button", {
         class: "btn btn-sm btn-ghost",
         onclick: () => openSystemModal(temperaments, templates, tracker, null, s),
-      }, "Edit"));
+      }, "Edit"),
+      canEdit
+        ? el("button", {
+            class: "btn btn-sm btn-danger",
+            onclick: async () => {
+              if (!(await confirmDelete(`Delete the ${s.name} system? Its planets are deleted with it.`))) return;
+              try {
+                await db.remove("tau_planets", { system_id: s.id });
+                await db.remove("tau_systems", { id: s.id });
+                toast("System deleted", "ok");
+                window.dispatchEvent(new HashChangeEvent("hashchange"));
+              } catch (e) { toast(e.message ?? "Could not delete", "error"); }
+            },
+          }, "Delete") : null);
 
     const planetTable = el("div", { class: "table-wrap" }, el("table", { class: "table" },
       el("thead", {}, el("tr", {},
@@ -311,7 +340,18 @@ async function tauBlock(content, tracker, canEdit, force) {
                     },
                   }, "Release")
                 : null,
-              el("button", { class: "btn btn-sm btn-ghost", onclick: () => openPlanetModal(p, systems, templates, tracker, s) }, "Edit"))
+              el("button", { class: "btn btn-sm btn-ghost", onclick: () => openPlanetModal(p, systems, templates, tracker, s) }, "Edit"),
+              el("button", {
+                class: "btn btn-sm btn-danger",
+                onclick: async () => {
+                  if (!(await confirmDelete(`Remove ${p.name} from this system?`))) return;
+                  try {
+                    await db.remove("tau_planets", { id: p.id });
+                    toast(`${p.name} removed`, "ok");
+                    window.dispatchEvent(new HashChangeEvent("hashchange"));
+                  } catch (e) { toast(e.message ?? "Could not delete", "error"); }
+                },
+              }, "Remove"))
           : null)))));
 
     const planetHead = el("div", { class: "manage-head" },
@@ -789,7 +829,7 @@ async function tyranidBlock(content, tracker, canEdit) {
   const rows = await db.select("tyranid_worlds", { eq: { tracker_id: tracker.id } });
   rows.sort((a, b) =>
     ((a.status === "devoured" ? 1 : 0) - (b.status === "devoured" ? 1 : 0)) ||
-    (a.name ?? "").localeCompare(b.name ?? ""));
+    ((b.created_at ?? "").localeCompare(a.created_at ?? "")));
   const devoured = rows.filter((w) => w.status === "devoured").length;
   const currencies = await loadCurrencies(tracker, tracker.faction_id);
   const biomassCur = currencies.find((c) => /biomass/i.test(c.name ?? ""));
@@ -1147,7 +1187,7 @@ const CUSTODES_BATTLE_LIMIT = 9;
 const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
 
 async function custodesBlock(content, tracker, canEdit) {
-  const endeavours = await db.select("custodes_endeavours", { eq: { tracker_id: tracker.id }, order: "created_at" });
+  const endeavours = await db.select("custodes_endeavours", { eq: { tracker_id: tracker.id }, order: "created_at", asc: false });
   const active = endeavours.find((e) => e.status === "active");
   const allImps = endeavours.length
     ? await db.select("custodes_imperatives", { in: { endeavour_id: endeavours.map((e) => e.id) }, order: "position" })
@@ -1170,77 +1210,129 @@ async function custodesBlock(content, tracker, canEdit) {
 
   block.append(el("div", { class: "manage-head" },
     el("h3", { class: "cust-sub-title" }, "Endeavours"),
-    canEdit && !active
+    el("span", { class: "muted" }, "Only one Endeavour can be active at a time."),
+    canEdit
       ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openCustodesRollModal(tracker, endeavours) }, "+ Endeavour")
       : null));
+
+  // --- Artefacts of the Vaults
+
+  const vaultReqId = "628f8803-63d5-564a-90b7-6da28ad08e8f";
+
+  const [vaultSpends, vaultUnits] = await Promise.all([
+
+    db.select("requisition_spends", { eq: { force_id: tracker.force_id, requisition_id: vaultReqId } }),
+
+    db.select("units", { eq: { force_id: tracker.force_id } }),
+
+  ]);
+
+  const [vaultHonors, vaultHonorLinks] = await Promise.all([
+
+    db.select("battle_honors"),
+
+    db.select("unit_battle_honors", { in: { unit_id: vaultUnits.map((u) => u.id) } }),
+
+  ]);
+
+  const vaultHonorMap = Object.fromEntries(vaultHonors.filter((h) => h.relic_category === "Artefacts of the Vaults").map((h) => [h.id, h]));
+
+  const vaultAttached = vaultHonorLinks
+
+    .map((l) => ({ unit: vaultUnits.find((u) => u.id === l.unit_id), honor: vaultHonorMap[l.honor_id] }))
+
+    .filter((a) => a.honor);
+
+  let vaultWins = 0;
+
+  if (vaultSpends.length) {
+
+    const vaultParts = await db.select("battle_participants", { eq: { force_id: tracker.force_id } });
+
+    const vaultBIds = [...new Set([...vaultSpends.map((s) => s.battle_id), ...vaultParts.map((pp) => pp.battle_id)])].filter(Boolean);
+
+    if (vaultBIds.length) {
+
+      try {
+
+        const vaultBattles = await db.select("battles", { in: { id: vaultBIds }, order: "battle_date" });
+
+        const vaultDateById = Object.fromEntries(vaultBattles.map((b) => [b.id, b.battle_date ?? ""]));
+
+        const gained = vaultSpends.map((s) => vaultDateById[s.battle_id]).filter(Boolean).sort()[0];
+
+        if (gained) vaultWins = vaultParts.filter((pp) => pp.result === "win" && (vaultDateById[pp.battle_id] ?? "") >= gained).length;
+
+      } catch {}
+
+    }
+
+  }
+
+  const vaultBlock = el("div", { class: "cust-vaults" },
+
+    el("h3", { class: "cust-sub-title" }, "Artefacts of the Vaults"),
+
+    el("p", { class: "muted" },
+
+      `The Artefacts of the Vaults requisition has been used ${vaultSpends.length} time${vaultSpends.length === 1 ? "" : "s"}, and the force has ${vaultWins} win${vaultWins === 1 ? "" : "s"} with an artefact-equipped model. Each artefact gained adds +1 Crusade points to its bearer until the Imperative completes or the Endeavour is abandoned.`));
+
+  if (vaultAttached.length) {
+
+    vaultBlock.append(el("ul", { class: "bonus-list" },
+
+      ...vaultAttached.map((a) => el("li", {},
+
+        el("span", { class: "bonus-name" }, a.honor.name),
+
+        el("span", { class: "bonus-right" },
+
+          el("span", { class: "bonus-system" }, a.unit?.name ?? "Unknown unit"),
+
+          el("button", {
+
+            class: "btn-link agenda-info-link", type: "button",
+
+            "aria-label": `Details for ${a.honor.name}`,
+
+            onclick: () => openModal(a.honor.name, el("div", { class: "agenda-info" },
+
+              el("p", { class: "agenda-info-type" }, "Artefact of the Vaults"),
+
+              a.honor.description ? el("p", {}, a.honor.description) : null,
+
+              a.honor.effect ? el("p", {}, a.honor.effect) : null)),
+
+          }, "info"))))));
+
+  } else {
+
+    vaultBlock.append(el("p", { class: "muted" }, "No Artefacts of the Vaults attached to units."));
+
+  }
+
 
   if (!endeavours.length) {
     block.append(el("p", { class: "muted" }, "No Endeavours yet."));
   } else {
     for (const e of endeavours) {
-      block.append(custodesEndeavourRow(
+      block.append(...custodesEndeavourRow(
         e,
         allImps.filter((i) => i.endeavour_id === e.id),
         dishonours.filter((d) => d.endeavour_id === e.id),
-        canEdit));
+        canEdit,
+        e.id === active?.id ? vaultBlock : null));
     }
   }
-  // --- Artefacts of the Vaults
-  const vaultReqId = "628f8803-63d5-564a-90b7-6da28ad08e8f";
-  const [vaultSpends, vaultUnits] = await Promise.all([
-    db.select("requisition_spends", { eq: { force_id: tracker.force_id, requisition_id: vaultReqId } }),
-    db.select("units", { eq: { force_id: tracker.force_id } }),
-  ]);
-  const [vaultHonors, vaultHonorLinks] = await Promise.all([
-    db.select("battle_honors"),
-    db.select("unit_battle_honors", { in: { unit_id: vaultUnits.map((u) => u.id) } }),
-  ]);
-  const vaultHonorMap = Object.fromEntries(vaultHonors.filter((h) => h.relic_category === "Artefacts of the Vaults").map((h) => [h.id, h]));
-  const vaultAttached = vaultHonorLinks
-    .map((l) => ({ unit: vaultUnits.find((u) => u.id === l.unit_id), honor: vaultHonorMap[l.honor_id] }))
-    .filter((a) => a.honor);
-  let vaultWins = 0;
-  if (vaultSpends.length) {
-    const vaultParts = await db.select("battle_participants", { eq: { force_id: tracker.force_id } });
-    const vaultBIds = [...new Set([...vaultSpends.map((s) => s.battle_id), ...vaultParts.map((pp) => pp.battle_id)])].filter(Boolean);
-    if (vaultBIds.length) {
-      try {
-        const vaultBattles = await db.select("battles", { in: { id: vaultBIds }, order: "battle_date" });
-        const vaultDateById = Object.fromEntries(vaultBattles.map((b) => [b.id, b.battle_date ?? ""]));
-        const gained = vaultSpends.map((s) => vaultDateById[s.battle_id]).filter(Boolean).sort()[0];
-        if (gained) vaultWins = vaultParts.filter((pp) => pp.result === "win" && (vaultDateById[pp.battle_id] ?? "") >= gained).length;
-      } catch {}
-    }
-  }
-  const vaultBlock = el("div", { class: "cust-vaults" },
-    el("h3", { class: "cust-sub-title" }, "Artefacts of the Vaults"),
-    el("p", { class: "muted" },
-      `The Artefacts of the Vaults requisition has been used ${vaultSpends.length} time${vaultSpends.length === 1 ? "" : "s"}, and the force has ${vaultWins} win${vaultWins === 1 ? "" : "s"} with an artefact-equipped model. Each artefact gained adds +1 Crusade points to its bearer until the Imperative completes or the Endeavour is abandoned.`));
-  if (vaultAttached.length) {
-    vaultBlock.append(el("ul", { class: "bonus-list" },
-      ...vaultAttached.map((a) => el("li", {},
-        el("span", { class: "bonus-name" }, a.honor.name),
-        el("span", { class: "bonus-right" },
-          el("span", { class: "bonus-system" }, a.unit?.name ?? "Unknown unit"),
-          el("button", {
-            class: "btn-link agenda-info-link", type: "button",
-            "aria-label": `Details for ${a.honor.name}`,
-            onclick: () => openModal(a.honor.name, el("div", { class: "agenda-info" },
-              el("p", { class: "agenda-info-type" }, "Artefact of the Vaults"),
-              a.honor.description ? el("p", {}, a.honor.description) : null,
-              a.honor.effect ? el("p", {}, a.honor.effect) : null)),
-          }, "info"))))));
-  } else {
-    vaultBlock.append(el("p", { class: "muted" }, "No Artefacts of the Vaults attached to units."));
-  }
-  block.append(vaultBlock);
+  if (!active) block.append(vaultBlock);
+
   content.append(block);
 }
 
 // one Endeavour as a collapsible row, tau-systems style: the active Endeavour
 // starts expanded, completed and abandoned ones start collapsed but keep their
 // claimed rewards and any lasting Dishonours visible on the row and in the body
-function custodesEndeavourRow(e, imps, dishs, canEdit) {
+function custodesEndeavourRow(e, imps, dishs, canEdit, vaultBlock) {
   const isActive = e.status === "active";
   const doneCount = imps.filter((i) => i.is_completed).length;
   const claimedImps = imps.filter((i) => i.is_claimed);
@@ -1333,9 +1425,25 @@ function custodesEndeavourRow(e, imps, dishs, canEdit) {
     }
   }
 
-  const row = el("div", { class: "tau-system-row" }, head, body);
+  if (vaultBlock) body.append(vaultBlock);
+  if (canEdit) {
+    body.append(el("div", { class: "btn-row" },
+      el("button", {
+        class: "btn btn-sm btn-danger",
+        onclick: async () => {
+          if (!(await confirmDelete("Delete this Endeavour? Its Imperatives are deleted with it."))) return;
+          try {
+            await db.remove("custodes_imperatives", { endeavour_id: e.id });
+            await db.remove("custodes_endeavours", { id: e.id });
+            toast("Endeavour deleted", "ok");
+            rerender();
+          } catch (err) { toast(err.message ?? "Could not delete", "error"); }
+        },
+      }, "Delete Endeavour")));
+  }
+  const row = el("div", { class: "tau-system-row" }, head);
   if (!isActive) { body.hidden = true; caret.textContent = "\u25B8"; }
-  return row;
+  return [row, body];
 }
 
 function custodesImpRow(imp, activeImp, atLimit, canEdit) {
@@ -1649,8 +1757,8 @@ function amCommInfoModal(kind, cat) {
 
 async function amBlock(content, tracker, canEdit) {
   const [tours, comms] = await Promise.all([
-    db.select("am_tours", { eq: { tracker_id: tracker.id }, order: "created_at" }),
-    db.select("am_commendations", { eq: { tracker_id: tracker.id }, order: "created_at" }),
+    db.select("am_tours", { eq: { tracker_id: tracker.id }, order: "created_at", asc: false }),
+    db.select("am_commendations", { eq: { tracker_id: tracker.id }, order: "created_at", asc: false }),
   ]);
   const active = tours.find((t) => t.status === "active");
   const past = tours.filter((t) => t.status !== "active");
@@ -1742,12 +1850,25 @@ async function amBlock(content, tracker, canEdit) {
       el("h3", { class: "cust-sub-title" }, "Past Tours of Duty"),
       el("div", { class: "table-wrap" }, el("table", { class: "table" },
         el("thead", {}, el("tr", {},
-          el("th", {}, "Status"), el("th", {}, "Battles left"), el("th", {}, "Victories left"), el("th", {}, "Logistics (L/M/T/M)"))),
+          el("th", {}, "Status"), el("th", {}, "Battles left"), el("th", {}, "Victories left"), el("th", {}, "Logistics (L/M/T/M)"), el("th", {}, {}))),
         el("tbody", {}, ...past.map((t) => el("tr", {},
           el("td", {}, t.status === "completed" ? "Completed" : (t.status ?? "")),
           el("td", {}, String(t.battles_left ?? 0)),
           el("td", {}, String(t.victories_left ?? 0)),
-          el("td", {}, AM_LOGISTICS.map((c) => String(t[c.key] ?? 0)).join(" / ")))))))));
+          el("td", {}, AM_LOGISTICS.map((c) => String(t[c.key] ?? 0)).join(" / ")),
+          canEdit
+            ? el("td", {}, el("button", {
+                class: "btn btn-sm btn-danger",
+                onclick: async () => {
+                  if (!(await confirmDelete("Delete this past Tour of Duty?"))) return;
+                  try {
+                    await db.remove("am_tours", { id: t.id });
+                    toast("Tour of Duty deleted", "ok");
+                    rerender();
+                  } catch (e) { toast(e.message ?? "Could not delete", "error"); }
+                },
+              }, "Delete"))
+            : null)))))));
   }
   content.append(block);
 
@@ -2026,6 +2147,16 @@ async function orksBlock(content, tracker, canEdit, forceId) {
   const stageIdx = sp >= 50 ? 3 : sp >= 25 ? 2 : sp >= 10 ? 1 : 0;
   const boss = units.find((u) => u.id === tracker.boss_unit_id) ?? null;
 
+  // How it works — its own section, directly after Goal currencies
+  content.append(rulesExplainer([
+    "When you create your Order of Battle, select one WARBOSS unit from your Crusade force to be your Waaagh!Boss using the selector in the Launching the Waaagh! section below. That unit gains the WAAAGH!BOSS keyword, which allows it to take unique upgrades and interact with other Ork Crusade rules.",
+    "If your Waaagh!Boss is removed from your Order of Battle (for example after receiving too many Battle Scars), your force loses 20 Stompin' points and you must select another WARBOSS unit as the new Waaagh!Boss.",
+    "Stompin' points are gained by: each increase of your Supply Limit (+1), each battle you win (+2), each time you destroy the enemy WARLORD (+2), and each time an ORKS CHARACTER unit reaches Legendary rank (+5).",
+    "At Stage 2 or higher you must take a Ruction test after each battle: a Leadership test using your Waaagh!Boss' Leadership characteristic, with the modifier for your current stage (see the stage table below).",
+    "If the test is failed without rolling doubles, choose either a Minor Ruction (roll on the Minor Ructions table below) or lose 10 Stompin' points. If it is failed on a double, choose either a Major Ruction or lose 15 Stompin' points.",
+    "Each Major Ruction can only occur once per Waaagh! stage, but if you regress to an earlier stage in which one previously occurred, it can occur again.",
+  ]));
+
   const block = el("section", { class: "manage-block" },
     el("div", { class: "manage-head" },
       el("h2", { class: "section-title" }, "Launching the Waaagh!"),
@@ -2059,14 +2190,6 @@ async function orksBlock(content, tracker, canEdit, forceId) {
       el("td", {}, s.ruction),
       el("td", {}, s.unlocks)))))));
 
-  block.append(rulesExplainer([
-    "When you create your Order of Battle, select one WARBOSS unit from your Crusade force to be your Waaagh!Boss using the selector above. That unit gains the WAAAGH!BOSS keyword, which allows it to take unique upgrades and interact with other Ork Crusade rules.",
-    "If your Waaagh!Boss is removed from your Order of Battle (for example after receiving too many Battle Scars), your force loses 20 Stompin' points and you must select another WARBOSS unit as the new Waaagh!Boss.",
-    "Stompin' points are gained by: each increase of your Supply Limit (+1), each battle you win (+2), each time you destroy the enemy WARLORD (+2), and each time an ORKS CHARACTER unit reaches Legendary rank (+5).",
-    "At Stage 2 or higher you must take a Ruction test after each battle: a Leadership test using your Waaagh!Boss' Leadership characteristic, with the modifier for your current stage (see the table above).",
-    "If the test is failed without rolling doubles, choose either a Minor Ruction (roll on the table below) or lose 10 Stompin' points. If it is failed on a double, choose either a Major Ruction or lose 15 Stompin' points.",
-    "Each Major Ruction can only occur once per Waaagh! stage, but if you regress to an earlier stage in which one previously occurred, it can occur again.",
-  ]));
   content.append(block);
 
   const ructionTable = (title, rows) => el("section", { class: "manage-block" },
