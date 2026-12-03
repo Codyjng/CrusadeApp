@@ -1212,7 +1212,6 @@ const CUSTODES_DISHONOUR_CATALOG = [
   { name: "Petition the Tower of Hegemon", description: "Reduce your Requisition points to 0. You cannot gain Requisition points for a number of battles equivalent to the number of Imperatives of your Endeavour that were not completed (the previous battle counts as the first of such battles)." },
 ];
 
-const CUSTODES_BATTLE_LIMIT = 9;
 const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
 
 async function custodesBlock(content, tracker, canEdit) {
@@ -1365,12 +1364,11 @@ function custodesEndeavourRow(e, imps, dishs, canEdit, vaultBlock) {
   const isActive = e.status === "active";
   const doneCount = imps.filter((i) => i.is_completed).length;
   const claimedImps = imps.filter((i) => i.is_claimed);
-  const atLimit = (e.battles_fought ?? 0) >= CUSTODES_BATTLE_LIMIT;
 
   const body = el("div", { class: "tau-system-body" });
   const caret = el("span", { class: "tau-caret" }, "\u25BE");
 
-  const meta = [`${e.battles_fought ?? 0} battle${(e.battles_fought ?? 0) === 1 ? "" : "s"}`];
+  const meta = [];
   if (claimedImps.length) meta.push(claimedImps.map((i) => i.name).join(" / "));
   if (dishs.length) meta.push(`Dishonour: ${dishs.map((d) => d.name).join(", ")}`);
 
@@ -1385,32 +1383,9 @@ function custodesEndeavourRow(e, imps, dishs, canEdit, vaultBlock) {
     el("span", { class: "tau-system-meta" }, meta.join(" \u00B7 ")));
 
   if (isActive) {
-    const battlesInput = el("input", { class: "step-input", type: "number", min: 0, max: CUSTODES_BATTLE_LIMIT, "aria-label": "Battles fought", value: e.battles_fought ?? 0 });
-    const setBattles = async (next) => {
-      const v = Math.max(0, Math.min(CUSTODES_BATTLE_LIMIT, Math.round(next) || 0));
-      if (v === (e.battles_fought ?? 0)) { battlesInput.value = String(v); return; }
-      e.battles_fought = v;
-      battlesInput.value = String(v);
-      try { await db.update("custodes_endeavours", { battles_fought: v }, { id: e.id }); rerender(); }
-      catch (err) { toast(err.message ?? "Could not save", "error"); }
-    };
-    battlesInput.addEventListener("change", () => setBattles(+battlesInput.value));
-    const battles = el("span", { class: "cust-battles-num" }, `${e.battles_fought ?? 0} of ${CUSTODES_BATTLE_LIMIT}`);
-    body.append(el("div", { class: "cust-endeavour-head" },
-      canEdit
-        ? el("span", { class: "cust-battles" },
-            el("button", { class: "step-btn", type: "button", "aria-label": "Remove a battle", onclick: () => setBattles((+battlesInput.value || 0) - 1) }, "\u2212"),
-            battlesInput,
-            el("button", { class: "step-btn", type: "button", "aria-label": "Add a battle", onclick: () => setBattles((+battlesInput.value || 0) + 1) }, "+"),
-            el("span", { class: "cust-battles-label" }, "battles fought"))
-        : battles));
-    if (atLimit) {
-      body.append(el("p", { class: "cust-warning" },
-        "The Endeavour has reached its nine-battle limit and is abandoned. Select a Dishonour to close it out."));
-    }
     const activeImp = imps.find((i) => !i.is_completed);
     body.append(el("div", { class: "cust-imp-list" },
-      ...imps.map((imp) => custodesImpRow(imp, activeImp, atLimit, canEdit))));
+      ...imps.map((imp) => custodesImpRow(imp, activeImp, canEdit))));
     const actions = el("div", { class: "btn-row" });
     if (canEdit && doneCount === 3) {
       actions.append(el("button", { class: "btn btn-primary", onclick: () => openCustodesClaimModal(e, imps) }, "Claim Endeavour Reward"));
@@ -1475,7 +1450,7 @@ function custodesEndeavourRow(e, imps, dishs, canEdit, vaultBlock) {
   return [row, body];
 }
 
-function custodesImpRow(imp, activeImp, atLimit, canEdit) {
+function custodesImpRow(imp, activeImp, canEdit) {
   const isActive = activeImp && activeImp.id === imp.id;
   const tag = imp.is_completed
     ? el("span", { class: "tag tag-honor" }, "Complete")
@@ -1493,7 +1468,7 @@ function custodesImpRow(imp, activeImp, atLimit, canEdit) {
     imp.reward_text
       ? el("p", { class: "cust-imp-reward" }, el("strong", {}, "Reward: "), imp.reward_text)
       : null);
-  if (canEdit && isActive && !atLimit) {
+  if (canEdit && isActive) {
     row.append(el("div", { class: "btn-row" },
       el("button", {
         class: "btn btn-sm btn-primary",
@@ -1872,11 +1847,11 @@ async function amBlock(content, tracker, canEdit) {
         }, "Delete")));
     }
 
-    const row = el("div", { class: "tau-system-row" }, head, body);
+    const row = el("div", { class: "tau-system-row" }, head);
     if (!isActive) { body.hidden = true; caret.textContent = "\u25B8"; }
-    return row;
+    return [row, body];
   };
-  for (const t of tours) block.append(tourRow(t));
+  for (const t of tours) block.append(...tourRow(t));
   if (!tours.length) {
     block.append(el("p", { class: "muted" }, "No Tours of Duty yet. Begin one before the force's next battle."));
   }
