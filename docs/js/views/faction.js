@@ -1182,28 +1182,22 @@ async function custodesBlock(content, tracker, canEdit) {
     const atLimit = active.battles_fought >= CUSTODES_BATTLE_LIMIT;
     const activeImp = imps.find((i) => !i.is_completed);
 
+    const battlesInput = el("input", { class: "step-input", type: "number", min: 0, max: CUSTODES_BATTLE_LIMIT, "aria-label": "Battles fought", value: active.battles_fought ?? 0 });
+    const setBattles = async (next) => {
+      const v = Math.max(0, Math.min(CUSTODES_BATTLE_LIMIT, Math.round(next) || 0));
+      if (v === (active.battles_fought ?? 0)) { battlesInput.value = String(v); return; }
+      try { await db.update("custodes_endeavours", { battles_fought: v }, { id: active.id }); rerender(); }
+      catch (e) { toast(e.message ?? "Could not save", "error"); }
+    };
+    battlesInput.addEventListener("change", () => setBattles(+battlesInput.value));
     const battles = el("span", { class: "cust-battles-num" }, `${active.battles_fought} of ${CUSTODES_BATTLE_LIMIT}`);
     card.append(el("div", { class: "cust-endeavour-head" },
       el("h3", { class: "cust-endeavour-title" }, "Endeavour in progress"),
       canEdit
         ? el("span", { class: "cust-battles" },
-            el("button", {
-              class: "step-btn", type: "button", "aria-label": "Remove a battle",
-              onclick: async () => {
-                if (active.battles_fought <= 0) return;
-                try { await db.update("custodes_endeavours", { battles_fought: active.battles_fought - 1 }, { id: active.id }); rerender(); }
-                catch (e) { toast(e.message ?? "Could not save", "error"); }
-              },
-            }, "\u2212"),
-            battles,
-            el("button", {
-              class: "step-btn", type: "button", "aria-label": "Add a battle",
-              onclick: async () => {
-                if (active.battles_fought >= CUSTODES_BATTLE_LIMIT) return;
-                try { await db.update("custodes_endeavours", { battles_fought: active.battles_fought + 1 }, { id: active.id }); rerender(); }
-                catch (e) { toast(e.message ?? "Could not save", "error"); }
-              },
-            }, "+"),
+            el("button", { class: "step-btn", type: "button", "aria-label": "Remove a battle", onclick: () => setBattles((+battlesInput.value || 0) - 1) }, "\u2212"),
+            battlesInput,
+            el("button", { class: "step-btn", type: "button", "aria-label": "Add a battle", onclick: () => setBattles((+battlesInput.value || 0) + 1) }, "+"),
             el("span", { class: "cust-battles-label" }, "battles fought"))
         : battles));
 
@@ -1676,24 +1670,21 @@ async function amBlock(content, tracker, canEdit) {
   // --- active tour card
   const card = el("div", { class: "cust-endeavour" });
   if (active) {
-    const stepper = (field, label) => el("span", { class: "cust-battles" },
-      el("button", {
-        class: "step-btn", type: "button", "aria-label": `Remove a ${label}`,
-        onclick: async () => {
-          if ((active[field] ?? 0) <= 0) return;
-          try { await db.update("am_tours", { [field]: active[field] - 1 }, { id: active.id }); rerender(); }
-          catch (e) { toast(e.message ?? "Could not save", "error"); }
-        },
-      }, "\u2212"),
-      el("span", { class: "cust-battles-num" }, String(active[field] ?? 0)),
-      el("button", {
-        class: "step-btn", type: "button", "aria-label": `Add a ${label}`,
-        onclick: async () => {
-          try { await db.update("am_tours", { [field]: (active[field] ?? 0) + 1 }, { id: active.id }); rerender(); }
-          catch (e) { toast(e.message ?? "Could not save", "error"); }
-        },
-      }, "+"),
-      el("span", { class: "cust-battles-label" }, label));
+    const stepper = (field, label) => {
+      const input = el("input", { class: "step-input", type: "number", min: 0, "aria-label": label, value: active[field] ?? 0 });
+      const set = async (next) => {
+        const v = Math.max(0, Math.round(next) || 0);
+        if (v === (active[field] ?? 0)) { input.value = String(v); return; }
+        try { await db.update("am_tours", { [field]: v }, { id: active.id }); rerender(); }
+        catch (e) { toast(e.message ?? "Could not save", "error"); }
+      };
+      input.addEventListener("change", () => set(+input.value));
+      return el("span", { class: "cust-battles" },
+        el("button", { class: "step-btn", type: "button", "aria-label": `Remove a ${label}`, onclick: () => set((+input.value || 0) - 1) }, "\u2212"),
+        input,
+        el("button", { class: "step-btn", type: "button", "aria-label": `Add a ${label}`, onclick: () => set((+input.value || 0) + 1) }, "+"),
+        el("span", { class: "cust-battles-label" }, label));
+    };
 
     card.append(el("div", { class: "cust-endeavour-head" },
       el("h3", { class: "cust-endeavour-title" }, "Tour in progress"),
