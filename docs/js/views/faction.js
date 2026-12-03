@@ -2,7 +2,7 @@
 // from the "Faction objectives" section on the Order of Battle page.
 // Plain tables first; graphics can come later.
 import { db } from "../db.js";
-import { el, openModal, closeModal, toast, confirmDelete, fmtDate } from "../ui.js";
+import { el, openModal, closeModal, toast, confirmDelete, fmtDate, stepperControl } from "../ui.js";
 import { state } from "../app.js";
 import { ensureFactionTracking, loadCurrencies, NECRON_BONUS_CATALOG, AM_LOGISTICS, amLogTag } from "./faction-setup.js";
 
@@ -88,32 +88,25 @@ async function currenciesBlock(content, tracker, canEdit, faction) {
   const amRow = (name, field) => el("tr", {},
     el("td", { class: "td-lead" }, name),
     el("td", {},
-      canEdit
-        ? el("input", {
-            class: "input input-sm", type: "number", "aria-label": `${name} value`,
-            value: amTour[field] ?? 0,
-            onchange: async (e) => {
-              const v = Math.max(0, Math.round(+e.target.value) || 0);
-              e.target.value = String(v);
-              try { await db.update("am_tours", { [field]: v }, { id: amTour.id }); toast("Saved", "ok"); }
-              catch (err) { toast(err.message ?? "Could not save", "error"); }
-            },
-          })
-        : el("span", {}, String(amTour[field] ?? 0))));
+      stepperControl({
+        label: `${name} value`, value: amTour?.[field] ?? 0, canEdit, showLabel: false,
+        onChange: async (next) => {
+          if (!amTour) return;
+          try { await db.update("am_tours", { [field]: next }, { id: amTour.id }); toast("Saved", "ok"); }
+          catch (err) { toast(err.message ?? "Could not save", "error"); }
+        },
+      })));
   const amRows = amTour
     ? [amRow("Battles left", "battles_left"), amRow("Victories left", "victories_left")]
     : [];
   const currRows = rows.map((c) => el("tr", {},
     el("td", { class: "td-lead" }, c.name),
     el("td", {},
-      el("input", {
-        class: "input input-sm", type: "number", "aria-label": `${c.name} value`,
-        value: c.value ?? 0,
-        onchange: async (e) => {
-          try {
-            await db.update("goal_currencies", { value: +e.target.value || 0 }, { id: c.id });
-            toast("Saved", "ok");
-          } catch (err) { toast(err.message ?? "Could not save", "error"); }
+      stepperControl({
+        label: `${c.name} value`, value: c.value ?? 0, canEdit, showLabel: false,
+        onChange: async (next) => {
+          try { await db.update("goal_currencies", { value: next }, { id: c.id }); toast("Saved", "ok"); }
+          catch (err) { toast(err.message ?? "Could not save", "error"); }
         },
       }))));
   content.append(el("section", { class: "manage-block" },
@@ -223,6 +216,7 @@ async function tauBlock(content, tracker, canEdit, force) {
   ]);
   const mine = [...targeted, ...conquered.filter((p) => !targeted.some((t) => t.id === p.id))];
   const active = systems.find((s) => s.is_active) ?? null;
+  systems.sort((a, b) => (b.is_active ? 1 : 0) - (a.is_active ? 1 : 0));
   const tmplName = (id) => templates.find((t) => t.id === id)?.name ?? "";
   const done = (p) => p.assimilated || p.razed || p.conquered_by_tracker;
   const truncLine = (text) => {
@@ -301,38 +295,10 @@ async function tauBlock(content, tracker, canEdit, force) {
         el("span", { class: "tau-system-progress" }, `${conqueredCount} of ${s.planet_target} planets conquered`),
         supplyText ? el("span", { class: "tau-system-supply", title: supplyText }, truncLine(supplyText)) : null,
         s.is_active ? el("span", { class: "tag tag-honor" }, "active") : null),
-      canEdit && !s.is_active
-        ? el("button", {
-            class: "btn btn-sm btn-ghost",
-            onclick: async () => {
-              try {
-                for (const other of systems) {
-                  if (other.is_active) await db.update("tau_systems", { is_active: false }, { id: other.id });
-                }
-                await db.update("tau_systems", { is_active: true }, { id: s.id });
-                toast(`${s.name} is now the active system`, "ok");
-                window.dispatchEvent(new HashChangeEvent("hashchange"));
-              } catch (e) { toast(e.message ?? "Could not save", "error"); }
-            },
-          }, "Make active")
-        : null,
       el("button", {
         class: "btn btn-sm btn-ghost",
         onclick: () => openSystemModal(temperaments, templates, tracker, null, s),
-      }, "Edit"),
-      canEdit
-        ? el("button", {
-            class: "btn btn-sm btn-danger",
-            onclick: async () => {
-              if (!(await confirmDelete(`Delete the ${s.name} system? Its planets are deleted with it.`))) return;
-              try {
-                await db.remove("tau_planets", { system_id: s.id });
-                await db.remove("tau_systems", { id: s.id });
-                toast("System deleted", "ok");
-                window.dispatchEvent(new HashChangeEvent("hashchange"));
-              } catch (e) { toast(e.message ?? "Could not delete", "error"); }
-            },
-          }, "Delete") : null);
+      }, "Edit"));
 
     const planetTable = el("div", { class: "table-wrap" }, el("table", { class: "table" },
       el("thead", {}, el("tr", {},
@@ -408,28 +374,14 @@ async function tauBlock(content, tracker, canEdit, force) {
 
 
 function pointControl(label, value, field, canEdit, system) {
-  const set = async (next) => {
-    next = Math.max(0, Math.round(next));
-    try {
-      await db.update("tau_systems", { [field]: next }, { id: system.id });
-      if (canEdit) input.value = String(next);
-      else num.textContent = String(next);
-    } catch (e) { toast(e.message ?? "Could not save", "error"); }
-  };
-  const num = el("span", { class: "tau-point-num" }, String(value ?? 0));
-  const input = el("input", {
-    class: "input input-sm step-input", type: "number", min: 0,
-    "aria-label": label, value: value ?? 0,
+  return stepperControl({
+    label, value, canEdit,
+    onChange: async (next) => {
+      if (!system) return;
+      try { await db.update("tau_systems", { [field]: next }, { id: system.id }); }
+      catch (e) { toast(e.message ?? "Could not save", "error"); }
+    },
   });
-  if (canEdit) input.addEventListener("change", () => set(+input.value));
-  const wrap = el("div", { class: "tau-point" },
-    el("span", { class: "tau-point-label" }, label),
-    canEdit ? input : num);
-  if (!canEdit) return wrap;
-  wrap.append(
-    el("button", { class: "btn btn-sm", "aria-label": `decrease ${label}`, onclick: () => set((+input.value || 0) - 1) }, "\u2212"),
-    el("button", { class: "btn btn-sm", "aria-label": `increase ${label}`, onclick: () => set((+input.value || 0) + 1) }, "+"));
-  return wrap;
 }
 
 function openWorldModal(tracker, biomassCur, battlesCur) {
@@ -645,6 +597,44 @@ function openPlanetModal(planet, systems, templates, tracker, activeSystem) {
       }, planet ? "Save" : "Add"))));
 }
 
+// Shared row-management popup for faction objective rows (Custodes
+// Endeavours and AM Tours of Duty; T'au systems keep their richer modal).
+// Rename, toggle Active (the only place that checks for another active row)
+// and Delete, so faction code supplies only the row display and expanded body.
+function rowEditModal({ title, name, isActive, deleteMessage, onSave, onDelete }) {
+  const nameInput = el("input", { class: "input", value: name ?? "", "aria-label": "Name" });
+  const activeCheck = el("input", { type: "checkbox", "aria-label": "Active" });
+  activeCheck.checked = !!isActive;
+  const err = el("p", { class: "form-error", hidden: true });
+  openModal(title, el("div", {},
+    el("label", { class: "field" },
+      el("span", { class: "field-label" }, "Name"),
+      nameInput),
+    el("label", { class: "check" }, activeCheck,
+      "Active (turning this on deactivates the current active row)"),
+    err,
+    el("div", { class: "btn-row" },
+      el("button", {
+        class: "btn btn-danger",
+        onclick: async () => {
+          if (!(await confirmDelete(deleteMessage))) return;
+          try { await onDelete(); closeModal(); }
+          catch (e) { err.textContent = e.message ?? "Could not delete"; err.hidden = false; }
+        },
+      }, "Delete"),
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", {
+        class: "btn btn-primary",
+        onclick: async () => {
+          err.hidden = true;
+          const nextName = nameInput.value.trim();
+          if (!nextName) { err.textContent = "Name cannot be empty."; err.hidden = false; return; }
+          try { await onSave({ name: nextName, isActive: activeCheck.checked }); closeModal(); }
+          catch (e) { err.textContent = e.message ?? "Could not save"; err.hidden = false; }
+        },
+      }, "Save"))));
+}
+
 function openSystemModal(temperaments, templates, tracker, active, editing) {
   const name = el("input", { class: "input", value: editing?.name ?? "New system" });
   const temperament = el("select", { class: "select" },
@@ -671,6 +661,8 @@ function openSystemModal(temperaments, templates, tracker, active, editing) {
     el("option", { value: "6" }, "6 planets"),
     el("option", { value: "8" }, "8 planets"));
   const auto = el("input", { type: "checkbox", checked: true });
+  const activeCheck = el("input", { type: "checkbox" });
+  if (editing) activeCheck.checked = !!editing.is_active;
   const err = el("p", { class: "form-error", hidden: true });
   if (editing) {
     count.value = String(editing.planet_target ?? 4);
@@ -687,8 +679,22 @@ function openSystemModal(temperaments, templates, tracker, active, editing) {
     el("div", { class: "grid-2" },
       el("label", { class: "field" }, el("span", { class: "field-label" }, "Number of Planets"), count),
       editing ? null : el("label", { class: "check" }, auto, "Generate planets automatically")),
+    editing ? el("label", { class: "check" }, activeCheck,
+      "Active (turning this on deactivates the current active system)") : null,
     err,
     el("div", { class: "btn-row" },
+      editing ? el("button", {
+        class: "btn btn-danger",
+        onclick: async () => {
+          if (!(await confirmDelete(`Delete the ${editing.name} system? Its planets are deleted with it.`))) return;
+          try {
+            await db.remove("tau_planets", { system_id: editing.id });
+            await db.remove("tau_systems", { id: editing.id });
+            closeModal(); toast("System deleted", "ok");
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
+          } catch (e) { err.textContent = e.message ?? "Could not delete"; err.hidden = false; }
+        },
+      }, "Delete") : null,
       el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
       el("button", {
         class: "btn btn-primary",
@@ -697,16 +703,22 @@ function openSystemModal(temperaments, templates, tracker, active, editing) {
           if (!name.value.trim()) { err.textContent = "Name is required."; err.hidden = false; return; }
           try {
             if (editing) {
+              if (activeCheck.checked && !editing.is_active) {
+                const all = await db.select("tau_systems", { eq: { tracker_id: tracker.id } });
+                for (const o of all) {
+                  if (o.is_active && o.id !== editing.id) await db.update("tau_systems", { is_active: false }, { id: o.id });
+                }
+              }
               await db.update("tau_systems", {
                 name: name.value.trim(),
                 temperament_id: temperament.value || null,
                 planet_target: +count.value,
+                is_active: activeCheck.checked,
               }, { id: editing.id });
               closeModal(); toast("System saved", "ok");
               window.dispatchEvent(new HashChangeEvent("hashchange"));
               return;
             }
-            if (active) await db.update("tau_systems", { is_active: false }, { id: active.id });
             const created = await db.insert("tau_systems", {
               tracker_id: tracker.id,
               name: name.value.trim(),
@@ -714,7 +726,7 @@ function openSystemModal(temperaments, templates, tracker, active, editing) {
               planet_target: +count.value,
               dip_points: 0,
               mil_points: 0,
-              is_active: true,
+              is_active: false,
             });
             const sys = created[0];
             if (auto.checked) {
@@ -1216,6 +1228,8 @@ const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
 
 async function custodesBlock(content, tracker, canEdit) {
   const endeavours = await db.select("custodes_endeavours", { eq: { tracker_id: tracker.id }, order: "created_at", asc: false });
+  const statusRank = (s) => (s === "active" ? 0 : s === "planned" ? 1 : 2);
+  endeavours.sort((a, b) => statusRank(a.status) - statusRank(b.status));
   const active = endeavours.find((e) => e.status === "active");
   const allImps = endeavours.length
     ? await db.select("custodes_imperatives", { in: { endeavour_id: endeavours.map((e) => e.id) }, order: "position" })
@@ -1349,7 +1363,8 @@ async function custodesBlock(content, tracker, canEdit) {
         allImps.filter((i) => i.endeavour_id === e.id),
         dishonours.filter((d) => d.endeavour_id === e.id),
         canEdit,
-        e.id === active?.id ? vaultBlock : null));
+        e.id === active?.id ? vaultBlock : null,
+        endeavours));
     }
   }
   if (!active) block.append(vaultBlock);
@@ -1360,7 +1375,7 @@ async function custodesBlock(content, tracker, canEdit) {
 // one Endeavour as a collapsible row, tau-systems style: the active Endeavour
 // starts expanded, completed and abandoned ones start collapsed but keep their
 // claimed rewards and any lasting Dishonours visible on the row and in the body
-function custodesEndeavourRow(e, imps, dishs, canEdit, vaultBlock) {
+function custodesEndeavourRow(e, imps, dishs, canEdit, vaultBlock, endeavours) {
   const isActive = e.status === "active";
   const doneCount = imps.filter((i) => i.is_completed).length;
   const claimedImps = imps.filter((i) => i.is_claimed);
@@ -1377,9 +1392,9 @@ function custodesEndeavourRow(e, imps, dishs, canEdit, vaultBlock) {
     onclick: () => { body.hidden = !body.hidden; caret.textContent = body.hidden ? "\u25B8" : "\u25BE"; },
   },
     caret,
-    el("span", { class: "tau-system-name" }, "Endeavour"),
+    el("span", { class: "tau-system-name" }, e.name ?? "Endeavour"),
     el("span", { class: "tag" + (isActive ? " tag-honor" : "") },
-      isActive ? "Active" : e.status === "completed" ? "Completed" : "Abandoned"),
+      isActive ? "Active" : e.status === "completed" ? "Completed" : e.status === "planned" ? "Planned" : "Abandoned"),
     el("span", { class: "tau-system-meta" }, meta.join(" \u00B7 ")));
 
   if (isActive) {
@@ -1430,22 +1445,32 @@ function custodesEndeavourRow(e, imps, dishs, canEdit, vaultBlock) {
   }
 
   if (vaultBlock) body.append(vaultBlock);
-  if (canEdit) {
-    body.append(el("div", { class: "btn-row" },
-      el("button", {
-        class: "btn btn-sm btn-danger",
-        onclick: async () => {
-          if (!(await confirmDelete("Delete this Endeavour? Its Imperatives are deleted with it."))) return;
-          try {
-            await db.remove("custodes_imperatives", { endeavour_id: e.id });
-            await db.remove("custodes_endeavours", { id: e.id });
-            toast("Endeavour deleted", "ok");
-            rerender();
-          } catch (err) { toast(err.message ?? "Could not delete", "error"); }
-        },
-      }, "Delete Endeavour")));
-  }
-  const row = el("div", { class: "tau-system-row" }, head);
+  const row = el("div", { class: "tau-system-row" }, head,
+    canEdit
+      ? el("button", {
+          class: "btn btn-sm btn-ghost",
+          onclick: () => rowEditModal({
+            title: "Edit Endeavour",
+            name: e.name ?? "Endeavour",
+            isActive,
+            deleteMessage: "Delete this Endeavour? Its Imperatives are deleted with it.",
+            onSave: async ({ name, isActive: nextActive }) => {
+              const other = (endeavours ?? []).find((o) => o.status === "active" && o.id !== e.id);
+              if (nextActive && other) await db.update("custodes_endeavours", { status: "planned" }, { id: other.id });
+              const status = nextActive ? "active" : isActive ? "planned" : e.status;
+              await db.update("custodes_endeavours", { name, status }, { id: e.id });
+              toast("Endeavour saved", "ok");
+              rerender();
+            },
+            onDelete: async () => {
+              await db.remove("custodes_imperatives", { endeavour_id: e.id });
+              await db.remove("custodes_endeavours", { id: e.id });
+              toast("Endeavour deleted", "ok");
+              rerender();
+            },
+          }),
+        }, "Edit")
+      : null);
   if (!isActive) { body.hidden = true; caret.textContent = "\u25B8"; }
   return [row, body];
 }
@@ -1524,8 +1549,12 @@ async function openCustodesRollModal(tracker, endeavours) {
   };
   renderPicked();
 
+  const nameInput = el("input", { class: "input", value: "Endeavour", "aria-label": "Endeavour name" });
   const err = el("p", { class: "form-error", hidden: true });
   openModal("Claim the Magisterium Lex Ultima", el("div", {},
+    el("label", { class: "field" },
+      el("span", { class: "field-label" }, "Name"),
+      nameInput),
     el("p", { class: "muted" }, "Three Imperatives have been rolled. They must be completed in this order."),
     list,
     err,
@@ -1536,13 +1565,7 @@ async function openCustodesRollModal(tracker, endeavours) {
         onclick: async () => {
           err.hidden = true;
           try {
-            const endeavours2 = await db.select("custodes_endeavours", { eq: { tracker_id: tracker.id } });
-            if (endeavours2.some((e) => e.status === "active")) {
-              err.textContent = "An Endeavour is already in progress.";
-              err.hidden = false;
-              return;
-            }
-            const created = await db.insert("custodes_endeavours", { tracker_id: tracker.id, status: "active", battles_fought: 0 });
+            const created = await db.insert("custodes_endeavours", { tracker_id: tracker.id, status: "planned", name: nameInput.value.trim() || "Endeavour" });
             const endeavour = Array.isArray(created) ? created[0] : created;
             await db.insert("custodes_imperatives", picked.map((imp, i) => ({
               endeavour_id: endeavour.id,
@@ -1746,6 +1769,8 @@ async function amBlock(content, tracker, canEdit) {
     db.select("am_commendations", { eq: { tracker_id: tracker.id }, order: "created_at", asc: false }),
   ]);
   const active = tours.find((t) => t.status === "active");
+  const statusRank = (s) => (s === "active" ? 0 : s === "planned" ? 1 : 2);
+  tours.sort((a, b) => statusRank(a.status) - statusRank(b.status));
   const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
 
   const block = el("section", { class: "manage-block" },
@@ -1753,7 +1778,7 @@ async function amBlock(content, tracker, canEdit) {
       el("h2", { class: "section-title" }, "Tours of Duty"),
       el("span", { class: "muted" },
         active ? "A Tour of Duty is in progress." : "No Tour of Duty is in progress."),
-      canEdit && !active
+      canEdit
         ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openAmTourModal(tracker) }, "+ New Tour")
         : null));
   content.append(rulesExplainer([
@@ -1780,8 +1805,9 @@ async function amBlock(content, tracker, canEdit) {
       onclick: () => { body.hidden = !body.hidden; caret.textContent = body.hidden ? "\u25B8" : "\u25BE"; },
     },
       caret,
-      el("span", { class: "tau-system-name" }, "Tour of Duty"),
-      el("span", { class: "tag" + (isActive ? " tag-honor" : "") }, isActive ? "Active" : "Completed"),
+      el("span", { class: "tau-system-name" }, t.name ?? "Tour of Duty"),
+      el("span", { class: "tag" + (isActive ? " tag-honor" : "") },
+        isActive ? "Active" : t.status === "planned" ? "Planned" : "Completed"),
       el("span", { class: "tau-system-meta" }, meta));
 
     if (isActive) {
@@ -1801,10 +1827,11 @@ async function amBlock(content, tracker, canEdit) {
           return el("div", { class: `am-log-row am-log-${v === 2 ? "surplus" : v === 0 ? "deficiency" : "even"}` },
             el("div", { class: "am-log-row-head" },
               canEdit
-                ? el("span", { class: "cust-battles" },
-                    el("button", { class: "step-btn", type: "button", "aria-label": `Remove a ${cat.label} point`, onclick: () => setLog(cat.key, v - 1) }, "\u2212"),
-                    el("span", { class: "am-log-count" }, String(v)),
-                    el("button", { class: "step-btn", type: "button", "aria-label": `Add a ${cat.label} point`, onclick: () => setLog(cat.key, v + 1) }, "+"))
+                ? stepperControl({
+                    label: `${cat.label} logistics`, value: v, canEdit: true,
+                    showLabel: false, wrapClass: "cust-battles", numClass: "am-log-count",
+                    onChange: (next) => setLog(cat.key, next),
+                  })
                 : el("span", { class: "am-log-count" }, String(v)),
               el("span", { class: "am-log-chip-name" }, cat.label),
               el("span", { class: `tag${v === 2 ? " tag-honor" : v === 0 ? " tag-scar" : ""}` }, amLogTag(v)),
@@ -1830,24 +1857,33 @@ async function amBlock(content, tracker, canEdit) {
           }, "Complete Tour of Duty")));
       }
     }
-    if (canEdit) {
-      body.append(el("div", { class: "btn-row" },
-        el("button", {
-          class: "btn btn-sm btn-danger",
-          onclick: async () => {
-            if (!(await confirmDelete(isActive
-              ? "Delete this Tour of Duty? Its remaining battles, victories and Logistics are lost."
-              : "Delete this past Tour of Duty?"))) return;
-            try {
-              await db.remove("am_tours", { id: t.id });
-              toast("Tour of Duty deleted", "ok");
-              rerender();
-            } catch (e) { toast(e.message ?? "Could not delete", "error"); }
-          },
-        }, "Delete")));
-    }
-
-    const row = el("div", { class: "tau-system-row" }, head);
+    const row = el("div", { class: "tau-system-row" }, head,
+      canEdit
+        ? el("button", {
+            class: "btn btn-sm btn-ghost",
+            onclick: () => rowEditModal({
+              title: "Edit Tour of Duty",
+              name: t.name ?? "Tour of Duty",
+              isActive,
+              deleteMessage: isActive
+                ? "Delete this Tour of Duty? Its remaining battles, victories and Logistics are lost."
+                : "Delete this past Tour of Duty?",
+              onSave: async ({ name, isActive: nextActive }) => {
+                const other = tours.find((o) => o.status === "active" && o.id !== t.id);
+                if (nextActive && other) await db.update("am_tours", { status: "planned" }, { id: other.id });
+                const status = nextActive ? "active" : isActive ? "planned" : t.status;
+                await db.update("am_tours", { name, status }, { id: t.id });
+                toast("Tour of Duty saved", "ok");
+                rerender();
+              },
+              onDelete: async () => {
+                await db.remove("am_tours", { id: t.id });
+                toast("Tour of Duty deleted", "ok");
+                rerender();
+              },
+            }),
+          }, "Edit")
+        : null);
     if (!isActive) { body.hidden = true; caret.textContent = "\u25B8"; }
     return [row, body];
   };
@@ -1907,6 +1943,7 @@ async function amBlock(content, tracker, canEdit) {
 }
 
 function openAmTourModal(tracker) {
+  const nameInput = el("input", { class: "input", value: "Tour of Duty", "aria-label": "Tour name" });
   const battles = el("input", { class: "input input-sm", type: "number", min: 1, value: 5, "aria-label": "Battles to fight" });
   const victories = el("input", { class: "input input-sm", type: "number", min: 0, value: 3, "aria-label": "Victories required" });
   const commit = el("input", { type: "checkbox", "aria-label": "Commit Everything Requisition" });
@@ -1927,6 +1964,7 @@ function openAmTourModal(tracker) {
   updateTotal();
   const err = el("p", { class: "form-error", hidden: true });
   openModal("Begin Tour of Duty", el("div", {},
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Name"), nameInput),
     el("div", { class: "grid-2" },
       el("label", { class: "field" }, el("span", { class: "field-label" }, "Battles to fight (D6+4)"),
         el("span", { class: "btn-row" }, battles,
@@ -1962,9 +2000,10 @@ function openAmTourModal(tracker) {
           try {
             await db.insert("am_tours", {
               tracker_id: tracker.id,
+              name: nameInput.value.trim() || "Tour of Duty",
               battles_left: b,
               victories_left: v,
-              status: "active",
+              status: "planned",
               lexmechanicus: values[0],
               materiel: values[1],
               tithe_pool: values[2],

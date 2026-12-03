@@ -1,6 +1,6 @@
 // Homepage: battle queue, new-battle card, and my Order of Battle.
 import { db } from "../db.js";
-import { el, $, esc, toast, fmtDate, openModal, closeModal } from "../ui.js";
+import { el, $, esc, toast, fmtDate, openModal, closeModal, stepperControl } from "../ui.js";
 import { state, selectCampaign } from "../app.js";
 import { openBattleModal } from "./battle-modal.js";
 import { openUnitModal } from "./unit-modal.js";
@@ -360,15 +360,6 @@ export async function render(content) {
     if (tracker) currencies = await loadCurrencies(tracker, force.faction_id);
   } catch {}
   if (tracker || currencies.length) {
-    const valEls = new Map();
-    const bump = async (c, delta) => {
-      const next = Math.max(0, Math.round(+c.value ?? 0) + delta);
-      c.value = next;
-      const val = valEls.get(c.id);
-      if (val) val.value = String(next);
-      try { await db.update("goal_currencies", { value: next }, { id: c.id }); }
-      catch (e) { toast(e.message ?? "Could not save", "error"); }
-    };
     // necrons: activated bonuses listed beside the awakening points tracker
     let bonusPanel = null;
     const fname = (faction?.name ?? "").replace(/[\u2018\u2019]/g, "'").trim().toLowerCase();
@@ -538,27 +529,19 @@ export async function render(content) {
               el("span", { class: "bonus-system" }, boss ? boss.name : "None selected")))));
     }
     const cardsEl = el("div", { class: "stat-cards" },
-      ...currencies.map((c) => {
-        const val = el("input", {
-          class: "step-input", type: "number", min: 0,
-          "aria-label": c.name ?? "Objective", value: Math.round(+c.value ?? 0),
-        });
-        valEls.set(c.id, val);
-        val.addEventListener("change", () => bump(c, Math.round(+val.value || 0) - Math.round(+c.value ?? 0)));
-        return el("div", { class: "stat-card currency-card" },
-          el("button", {
-            class: "step-btn", type: "button",
-            "aria-label": `Decrease ${c.name}`,
-            onclick: () => bump(c, -1),
-          }, "−"),
-          val,
-          el("button", {
-            class: "step-btn", type: "button",
-            "aria-label": `Increase ${c.name}`,
-            onclick: () => bump(c, 1),
-          }, "+"),
-          el("span", { class: "stat-label" }, c.name ?? "Objective"));
-      }));
+      ...currencies.map((c) => el("div", { class: "stat-card currency-card" },
+        stepperControl({
+          label: c.name ?? "Objective",
+          value: c.value ?? 0,
+          canEdit: true,
+          showLabel: false,
+          onChange: async (next) => {
+            c.value = next;
+            try { await db.update("goal_currencies", { value: next }, { id: c.id }); }
+            catch (e) { toast(e.message ?? "Could not save", "error"); }
+          },
+        }),
+        el("span", { class: "stat-label" }, c.name ?? "Objective"))));
 
     content.append(el("section", { class: "faction-obj" },
       el("div", { class: "faction-obj-head" },

@@ -362,14 +362,6 @@ td .tag { margin-left: 5px; }
 .currency-card { flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
 .currency-card .stat-label { flex-basis: 100%; order: 1; }
 .currency-card .stat-num { min-width: 2ch; text-align: center; }
-.step-btn {
-  width: 26px; height: 26px; flex: none;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: var(--iron-2); border: 1px solid var(--line-soft); border-radius: var(--radius);
-  color: var(--bone); font-size: 15px; line-height: 1; cursor: pointer; padding: 0;
-}
-.step-btn:hover { border-color: var(--brass-dim); }
-.step-btn:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
 .rp-balance { margin: 0 0 4px; }
 .rp-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .rp-list li { display: flex; flex-direction: column; gap: 1px; }
@@ -933,6 +925,8 @@ th.sort-desc::after { content: "▼"; }
   flex-wrap: wrap;
   margin: 10px 0 14px;
 }
+/* Shared stepper control (ui.js stepperControl): T'au points, goal
+   currency trackers, OOB faction currency cards, AM logistics. */
 .tau-point {
   display: flex;
   align-items: center;
@@ -987,8 +981,10 @@ th.sort-desc::after { content: "▼"; }
   text-overflow: ellipsis;
 }
 .tau-system-body {
-  padding: 4px 12px 10px 24px;
+  padding: 10px 12px 12px 24px;
   margin: -4px 0 10px;
+  background: var(--line-soft);
+  border-radius: var(--radius);
 }
 
 /* Leader tools: collapsible leader-only section on the Order of Battle page */

@@ -127,3 +127,33 @@ export function makeSortable(table) {
     });
   }
 }
+
+// Shared stepper control: the standard -/+ number control used everywhere
+// (T'au point trackers, goal currencies, OOB currency cards, AM logistics).
+// The caller supplies the save logic via onChange(next); the display updates
+// immediately and a rejected onChange promise is ignored (the caller toasts
+// its own errors). Values clamp at 0.
+export function stepperControl({ label, value = 0, canEdit, onChange, showLabel = true, wrapClass = "tau-point", inputClass = "input input-sm step-input", numClass = "tau-point-num" }) {
+  const num = el("span", { class: numClass }, String(Math.round(+value || 0)));
+  const input = el("input", {
+    class: inputClass, type: "number", min: 0,
+    "aria-label": label, value: Math.round(+value || 0),
+  });
+  const apply = (next) => {
+    next = Math.max(0, Math.round(+next || 0));
+    if (canEdit) input.value = String(next);
+    else num.textContent = String(next);
+    try {
+      const r = onChange?.(next);
+      if (r && typeof r.catch === "function") r.catch(() => {});
+    } catch {}
+  };
+  if (canEdit) input.addEventListener("change", () => apply(+input.value));
+  const kids = showLabel ? [el("span", { class: "tau-point-label" }, label)] : [];
+  kids.push(canEdit ? input : num);
+  const wrap = el("div", { class: wrapClass }, ...kids);
+  if (canEdit) wrap.append(
+    el("button", { class: "btn btn-sm", type: "button", "aria-label": `decrease ${label}`, onclick: () => apply((+input.value || 0) - 1) }, "\u2212"),
+    el("button", { class: "btn btn-sm", type: "button", "aria-label": `increase ${label}`, onclick: () => apply((+input.value || 0) + 1) }, "+"));
+  return wrap;
+}
