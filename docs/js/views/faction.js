@@ -1185,6 +1185,55 @@ async function custodesBlock(content, tracker, canEdit) {
         canEdit));
     }
   }
+  // --- Artefacts of the Vaults
+  const vaultReqId = "628f8803-63d5-564a-90b7-6da28ad08e8f";
+  const [vaultSpends, vaultUnits] = await Promise.all([
+    db.select("requisition_spends", { eq: { force_id: tracker.force_id, requisition_id: vaultReqId } }),
+    db.select("units", { eq: { force_id: tracker.force_id } }),
+  ]);
+  const [vaultHonors, vaultHonorLinks] = await Promise.all([
+    db.select("battle_honors"),
+    db.select("unit_battle_honors", { in: { unit_id: vaultUnits.map((u) => u.id) } }),
+  ]);
+  const vaultHonorMap = Object.fromEntries(vaultHonors.filter((h) => h.relic_category === "Artefacts of the Vaults").map((h) => [h.id, h]));
+  const vaultAttached = vaultHonorLinks
+    .map((l) => ({ unit: vaultUnits.find((u) => u.id === l.unit_id), honor: vaultHonorMap[l.honor_id] }))
+    .filter((a) => a.honor);
+  let vaultWins = 0;
+  if (vaultSpends.length) {
+    const vaultParts = await db.select("battle_participants", { eq: { force_id: tracker.force_id } });
+    const vaultBIds = [...new Set([...vaultSpends.map((s) => s.battle_id), ...vaultParts.map((pp) => pp.battle_id)])].filter(Boolean);
+    if (vaultBIds.length) {
+      try {
+        const vaultBattles = await db.select("battles", { in: { id: vaultBIds }, order: "battle_date" });
+        const vaultDateById = Object.fromEntries(vaultBattles.map((b) => [b.id, b.battle_date ?? ""]));
+        const gained = vaultSpends.map((s) => vaultDateById[s.battle_id]).filter(Boolean).sort()[0];
+        if (gained) vaultWins = vaultParts.filter((pp) => pp.result === "win" && (vaultDateById[pp.battle_id] ?? "") >= gained).length;
+      } catch {}
+    }
+  }
+  const vaultBlock = el("div", { class: "cust-vaults" },
+    el("h3", { class: "cust-sub-title" }, "Artefacts of the Vaults"),
+    el("p", { class: "muted" },
+      `The Artefacts of the Vaults requisition has been used ${vaultSpends.length} time${vaultSpends.length === 1 ? "" : "s"}, and the force has ${vaultWins} win${vaultWins === 1 ? "" : "s"} with an artefact-equipped model. Each artefact gained adds +1 Crusade points to its bearer until the Imperative completes or the Endeavour is abandoned.`));
+  if (vaultAttached.length) {
+    vaultBlock.append(el("ul", { class: "bonus-list" },
+      ...vaultAttached.map((a) => el("li", {},
+        el("span", { class: "bonus-name" }, a.honor.name),
+        el("span", { class: "bonus-right" },
+          el("span", { class: "bonus-system" }, a.unit?.name ?? "Unknown unit"),
+          el("button", {
+            class: "btn-link agenda-info-link", type: "button",
+            "aria-label": `Details for ${a.honor.name}`,
+            onclick: () => openModal(a.honor.name, el("div", { class: "agenda-info" },
+              el("p", { class: "agenda-info-type" }, "Artefact of the Vaults"),
+              a.honor.description ? el("p", {}, a.honor.description) : null,
+              a.honor.effect ? el("p", {}, a.honor.effect) : null)),
+          }, "info"))))));
+  } else {
+    vaultBlock.append(el("p", { class: "muted" }, "No Artefacts of the Vaults attached to units."));
+  }
+  block.append(vaultBlock);
   content.append(block);
 }
 

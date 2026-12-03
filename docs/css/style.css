@@ -1320,3 +1320,5 @@ button.necron-check:hover { border-color: var(--moss); }
 .am-comm-preview { margin-top: 12px; }
 .am-check { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; font-size: 13px; color: var(--bone-dim); }
 .am-check input { margin-top: 2px; }
+.leader-oob-table-wrap { margin-top: 14px; }
+.leader-oob-table-wrap .table td, .leader-oob-table-wrap .table th { white-space: normal; }

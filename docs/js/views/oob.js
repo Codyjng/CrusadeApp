@@ -51,6 +51,17 @@ export async function render(content) {
       db.select("players", { order: "name" }),
       db.select("factions", { order: "name" }),
     ]);
+    const [allUnits, allTrackers, allCurrencies, allHonors, allScars] = await Promise.all([
+      db.select("units", { in: { force_id: allForces.map((f) => f.id) } }),
+      db.select("faction_goal_trackers", { in: { force_id: allForces.map((f) => f.id) } }),
+      db.select("goal_currencies"),
+      db.select("battle_honors"),
+      db.select("battle_scars"),
+    ]);
+    const [allHonorLinks, allScarLinks] = await Promise.all([
+      db.select("unit_battle_honors", { in: { unit_id: allUnits.map((u) => u.id) } }),
+      db.select("unit_battle_scars", { in: { unit_id: allUnits.map((u) => u.id) } }),
+    ]);
     const playerById = Object.fromEntries(allPlayers.map((p) => [p.id, p]));
     const factionById = Object.fromEntries(allFactions.map((f) => [f.id, f]));
     const caret = el("span", { class: "tau-caret" }, "▸");
@@ -73,6 +84,54 @@ export async function render(content) {
         el("option", { value: "" }, "Review an order of battle…"),
         ...allForces.map((f) => el("option", { value: f.id },
           `${f.name} — ${playerById[f.player_id]?.name ?? "Unknown player"} · ${factionById[f.faction_id]?.name ?? "No faction"}`))));
+    // every order of battle in the crusade at a glance
+    const honorMap = Object.fromEntries(allHonors.map((h) => [h.id, h]));
+    const scarMap = Object.fromEntries(allScars.map((s) => [s.id, s]));
+    const honorsByUnit = {};
+    for (const l of allHonorLinks) (honorsByUnit[l.unit_id] ??= []).push(l);
+    const scarsByUnit = {};
+    for (const l of allScarLinks) (scarsByUnit[l.unit_id] ??= []).push(l);
+    const cpOf = (u) => {
+      const hCp = (honorsByUnit[u.id] ?? []).reduce((n, l) => n + ((u.is_titanic ? honorMap[l.honor_id]?.crusade_points_titanic : honorMap[l.honor_id]?.crusade_points) ?? 0), 0);
+      const sCp = (scarsByUnit[u.id] ?? []).reduce((n, l) => n + ((u.is_titanic ? scarMap[l.scar_id]?.crusade_points_titanic : scarMap[l.scar_id]?.crusade_points) ?? 0), 0);
+      return hCp + sCp;
+    };
+    const unitsByForce = {};
+    for (const u of allUnits) (unitsByForce[u.force_id] ??= []).push(u);
+    const trackerByForce = Object.fromEntries(allTrackers.map((t) => [t.force_id, t]));
+    const currByTracker = {};
+    for (const c of allCurrencies) (currByTracker[c.tracker_id] ??= []).push(c);
+    const reviewForce = (f) => {
+      state.reviewing = {
+        forceId: f.id, campaignId: state.campaignId, forceName: f.name,
+        playerName: playerById[f.player_id]?.name ?? "Unknown player",
+      };
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    };
+    toolsBody.append(el("div", { class: "table-wrap leader-oob-table-wrap" },
+      el("table", { class: "table" },
+        el("thead", {}, el("tr", {},
+          el("th", {}, "Player"), el("th", {}, "Faction"), el("th", {}, "Faction currencies"),
+          el("th", {}, "RP"), el("th", {}, "Crusade pts"), el("th", {}, "Supply"), el("th", {}, ""))),
+        el("tbody", {},
+          ...[...allForces]
+            .sort((a, b) => (playerById[a.player_id]?.name ?? "").localeCompare(playerById[b.player_id]?.name ?? ""))
+            .map((f) => {
+              const cur = trackerByForce[f.id] ? (currByTracker[trackerByForce[f.id].id] ?? []) : [];
+              const active = (unitsByForce[f.id] ?? []).filter((u) => u.is_active !== false);
+              return el("tr", {},
+                el("td", { class: "td-lead" }, playerById[f.player_id]?.name ?? "Unknown player"),
+                el("td", {}, factionById[f.faction_id]?.name ?? "No faction"),
+                el("td", {}, cur.length ? cur.map((c) => `${c.name} ${Math.round(+c.value ?? 0)}`).join(", ") : "—"),
+                el("td", {}, `${f.requisition_points ?? 0}`),
+                el("td", {}, `${active.reduce((n, u) => n + cpOf(u), 0)}`),
+                el("td", {}, `${active.reduce((n, u) => n + (u.points ?? 0), 0)} / ${f.supply_limit ?? 0}`),
+                el("td", {},
+                  el("button", {
+                    class: "btn-link agenda-info-link", type: "button",
+                    onclick: () => reviewForce(f),
+                  }, "review")));
+            })))));
     content.append(el("section", { class: "manage-block leader-tools" },
       el("button", {
         class: "leader-tools-head",
@@ -402,6 +461,28 @@ export async function render(content) {
                           i.reward_text ? el("p", {}, i.reward_text) : null)),
                       }, "info"))))))
             : null);
+        // Artefacts of the Vaults: RP spends on the artefact requisition and
+        // wins recorded from the battle the first artefact was gained onward
+        const vaultReqId = "628f8803-63d5-564a-90b7-6da28ad08e8f";
+        const vaultSpends = rpSpends.filter((s) => s.requisition_id === vaultReqId);
+        let vaultWins = 0;
+        if (vaultSpends.length) {
+          const bIds = [...new Set([...vaultSpends.map((s) => s.battle_id), ...myParts.map((p) => p.battle_id)])].filter(Boolean);
+          if (bIds.length) {
+            try {
+              const bs = await db.select("battles", { in: { id: bIds }, order: "battle_date" });
+              const dateById = Object.fromEntries(bs.map((b) => [b.id, b.battle_date ?? ""]));
+              const gained = vaultSpends.map((s) => dateById[s.battle_id]).filter(Boolean).sort()[0];
+              if (gained) vaultWins = myParts.filter((p) => p.result === "win" && (dateById[p.battle_id] ?? "") >= gained).length;
+            } catch {}
+          }
+        }
+        custodesPanel.append(el("ul", { class: "bonus-list" },
+          el("li", {},
+            el("span", { class: "bonus-name" }, "Artefacts of the Vaults"),
+            el("span", { class: "bonus-right" },
+              el("span", { class: "bonus-system" },
+                `${vaultSpends.length} use${vaultSpends.length === 1 ? "" : "s"} · ${vaultWins} win${vaultWins === 1 ? "" : "s"}`)))));
       }
     }
 
