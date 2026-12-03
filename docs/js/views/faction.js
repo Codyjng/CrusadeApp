@@ -69,35 +69,64 @@ export async function render(content, forceId) {
   const catalog = await db.select("faction_currencies", { eq: { faction_id: force.faction_id } });
   const hasCurrencies = catalog.length > 0;
   if (normName(faction?.name) !== "t'au empire") {
-    await currenciesBlock(content, tracker);
+    await currenciesBlock(content, tracker, canEdit, faction);
     if (!hasCurrencies) await objectivesBlock(content, tracker, canEdit);
   }
   await factionBlock(content, force, faction, tracker, canEdit, hasCurrencies);
 }
 
 // ------------------------------------------------------- goal currencies
-async function currenciesBlock(content, tracker) {
+async function currenciesBlock(content, tracker, canEdit, faction) {
   const rows = await loadCurrencies(tracker, tracker.faction_id);
+  // Astra Militarum: Battles left and Victories left are tracked by the
+  // active Tour of Duty, so they render here bound to that tour instead of
+  // being goal_currencies rows of their own.
+  let amTour = null;
+  if (normName(faction?.name) === "astra militarum") {
+    amTour = (await db.select("am_tours", { eq: { tracker_id: tracker.id, status: "active" } }))[0] ?? null;
+  }
+  const amRow = (name, field) => el("tr", {},
+    el("td", { class: "td-lead" }, name),
+    el("td", {},
+      canEdit
+        ? el("input", {
+            class: "input input-sm", type: "number", "aria-label": `${name} value`,
+            value: amTour[field] ?? 0,
+            onchange: async (e) => {
+              const v = Math.max(0, Math.round(+e.target.value) || 0);
+              e.target.value = String(v);
+              try { await db.update("am_tours", { [field]: v }, { id: amTour.id }); toast("Saved", "ok"); }
+              catch (err) { toast(err.message ?? "Could not save", "error"); }
+            },
+          })
+        : el("span", {}, String(amTour[field] ?? 0))));
+  const amRows = amTour
+    ? [amRow("Battles left", "battles_left"), amRow("Victories left", "victories_left")]
+    : [];
+  const currRows = rows.map((c) => el("tr", {},
+    el("td", { class: "td-lead" }, c.name),
+    el("td", {},
+      el("input", {
+        class: "input input-sm", type: "number", "aria-label": `${c.name} value`,
+        value: c.value ?? 0,
+        onchange: async (e) => {
+          try {
+            await db.update("goal_currencies", { value: +e.target.value || 0 }, { id: c.id });
+            toast("Saved", "ok");
+          } catch (err) { toast(err.message ?? "Could not save", "error"); }
+        },
+      }))));
   content.append(el("section", { class: "manage-block" },
     el("h2", { class: "section-title" }, "Goal currencies"),
-    rows.length
+    rows.length || amRows.length
       ? el("div", { class: "table-wrap" }, el("table", { class: "table" },
           el("thead", {}, el("tr", {},
             el("th", {}, "Currency"), el("th", {}, "Value"))),
-          el("tbody", {}, ...rows.map((c) => el("tr", {},
-            el("td", { class: "td-lead" }, c.name),
-            el("td", {},
-              el("input", {
-                class: "input input-sm", type: "number", "aria-label": `${c.name} value`,
-                value: c.value ?? 0,
-                onchange: async (e) => {
-                  try {
-                    await db.update("goal_currencies", { value: +e.target.value || 0 }, { id: c.id });
-                    toast("Saved", "ok");
-                  } catch (err) { toast(err.message ?? "Could not save", "error"); }
-                },
-              })))))))
-      : el("p", { class: "muted" }, "No goal currencies tracked yet.")));
+          el("tbody", {}, ...amRows, ...currRows)))
+      : el("p", { class: "muted" }, "No goal currencies tracked yet."),
+    !amTour && normName(faction?.name) === "astra militarum"
+      ? el("p", { class: "muted" }, "Battles and victories left are tracked by the active Tour of Duty. Begin one under Tours of Duty below.")
+      : null));
 }
 
 // -------------------------------------------------- faction-specific tables
@@ -1742,15 +1771,16 @@ async function amBlock(content, tracker, canEdit) {
     db.select("am_commendations", { eq: { tracker_id: tracker.id }, order: "created_at", asc: false }),
   ]);
   const active = tours.find((t) => t.status === "active");
-  const past = tours.filter((t) => t.status !== "active");
   const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
 
   const block = el("section", { class: "manage-block" },
-    el("h2", { class: "section-title" }, "Tours of Duty"),
-    el("p", { class: "muted" },
-      active
-        ? `A Tour of Duty is in progress: ${active.battles_left ?? 0} battles and ${active.victories_left ?? 0} victories remaining.`
-        : "No Tour of Duty is in progress. Begin one before the force's next battle."));
+    el("div", { class: "manage-head" },
+      el("h2", { class: "section-title" }, "Tours of Duty"),
+      el("span", { class: "muted" },
+        active ? "A Tour of Duty is in progress." : "No Tour of Duty is in progress."),
+      canEdit && !active
+        ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openAmTourModal(tracker) }, "+ New Tour")
+        : null));
   content.append(rulesExplainer([
     "Each Tour of Duty lasts a rolled number of battles (D6+4) and requires a number of victories (D3+2). After each battle, reduce the battles remaining by 1, and the victories remaining by 1 as well if you won.",
     "When both counts reach 0 the tour is complete: spend Commendation points on the force (any left unspent are lost), then begin a new tour.",
@@ -1760,117 +1790,98 @@ async function amBlock(content, tracker, canEdit) {
     "Commendations are bought when a tour completes: Personal Commendations go on individual units (an OFFICER can hold at most 2, other units at most 1, and no unit may hold the same one twice in a tour), while Regimental Commendations apply to all ASTRA MILITARUM units and each adds +3 to the Crusade army's points (at most 2, never the same one twice).",
   ]));
 
-  // --- active tour card
-  const card = el("div", { class: "cust-endeavour" });
-  if (active) {
-    const stepper = (field, label) => {
-      const input = el("input", { class: "step-input", type: "number", min: 0, "aria-label": label, value: active[field] ?? 0 });
-      const set = async (next) => {
+  // --- tours as collapsible rows, Custodes style: the active tour starts
+  // expanded, completed ones start collapsed but keep their final logistics
+  const tourRow = (t) => {
+    const isActive = t.status === "active";
+    const body = el("div", { class: "tau-system-body" });
+    const caret = el("span", { class: "tau-caret" }, "\u25BE");
+    const logMeta = AM_LOGISTICS.map((c) => String(t[c.key] ?? 0)).join("/");
+    const meta = isActive
+      ? `${t.battles_left ?? 0} battles left \u00B7 ${t.victories_left ?? 0} victories left \u00B7 Logistics ${logMeta}`
+      : `Logistics ${logMeta}${t.created_at ? ` \u00B7 begun ${fmtDate(t.created_at)}` : ""}`;
+    const head = el("div", {
+      class: "tau-system-head",
+      onclick: () => { body.hidden = !body.hidden; caret.textContent = body.hidden ? "\u25B8" : "\u25BE"; },
+    },
+      caret,
+      el("span", { class: "tau-system-name" }, "Tour of Duty"),
+      el("span", { class: "tag" + (isActive ? " tag-honor" : "") }, isActive ? "Active" : "Completed"),
+      el("span", { class: "tau-system-meta" }, meta));
+
+    if (isActive) {
+      const setLog = async (key, next) => {
         const v = Math.max(0, Math.round(next) || 0);
-        if (v === (active[field] ?? 0)) { input.value = String(v); return; }
-        active[field] = v;
-        input.value = String(v);
-        try { await db.update("am_tours", { [field]: v }, { id: active.id }); rerender(); }
+        if (v === (t[key] ?? 0)) return;
+        t[key] = v;
+        try { await db.update("am_tours", { [key]: v }, { id: t.id }); rerender(); }
         catch (e) { toast(e.message ?? "Could not save", "error"); }
       };
-      input.addEventListener("change", () => set(+input.value));
-      return el("span", { class: "cust-battles" },
-        el("button", { class: "step-btn", type: "button", "aria-label": `Remove a ${label}`, onclick: () => set((+input.value || 0) - 1) }, "\u2212"),
-        input,
-        el("button", { class: "step-btn", type: "button", "aria-label": `Add a ${label}`, onclick: () => set((+input.value || 0) + 1) }, "+"),
-        el("span", { class: "cust-battles-label" }, label));
-    };
-
-    card.append(el("div", { class: "cust-endeavour-head" },
-      el("h3", { class: "cust-endeavour-title" }, "Tour in progress"),
-      canEdit
-        ? el("div", { class: "am-tour-counts" },
-            stepper("battles_left", "battles left"),
-            stepper("victories_left", "victories left"))
-        : el("span", { class: "cust-battles-num" },
-            `${active.battles_left ?? 0} battles left, ${active.victories_left ?? 0} victories left`)));
-
-    const setLog = async (key, next) => {
-      const v = Math.max(0, Math.round(next) || 0);
-      if (v === (active[key] ?? 0)) return;
-      active[key] = v;
-      try { await db.update("am_tours", { [key]: v }, { id: active.id }); rerender(); }
-      catch (e) { toast(e.message ?? "Could not save", "error"); }
-    };
-
-    card.append(el("div", { class: "am-log-rows" },
-      ...AM_LOGISTICS.map((cat) => {
-        const v = active[cat.key] ?? 0;
-        const effect = v === 2 ? `Surplus: ${cat.surplus}`
-          : v === 0 ? `Deficiency: ${cat.deficiency}`
-          : "No effect this tour.";
-        return el("div", { class: `am-log-row am-log-${v === 2 ? "surplus" : v === 0 ? "deficiency" : "even"}` },
-          el("div", { class: "am-log-row-head" },
-            canEdit
-              ? el("span", { class: "cust-battles" },
-                  el("button", { class: "step-btn", type: "button", "aria-label": `Remove a ${cat.label} point`, onclick: () => setLog(cat.key, v - 1) }, "\u2212"),
-                  el("span", { class: "am-log-count" }, String(v)),
-                  el("button", { class: "step-btn", type: "button", "aria-label": `Add a ${cat.label} point`, onclick: () => setLog(cat.key, v + 1) }, "+"))
-              : el("span", { class: "am-log-count" }, String(v)),
-            el("span", { class: "am-log-chip-name" }, cat.label),
-            el("span", { class: `tag${v === 2 ? " tag-honor" : v === 0 ? " tag-scar" : ""}` }, amLogTag(v)),
-            el("button", {
-              class: "btn-link agenda-info-link", type: "button",
-              "aria-label": `Details for ${cat.label} logistics`,
-              onclick: () => amLogInfoModal(cat, v),
-            }, "info")),
-          el("p", { class: "am-log-effect" }, effect));
-      })));
-
-    if (canEdit && (active.battles_left ?? 0) === 0 && (active.victories_left ?? 0) === 0) {
-      card.append(el("div", { class: "btn-row" },
-        el("button", {
-          class: "btn btn-primary",
-          onclick: async () => {
-            if (!(await confirmDelete("Complete this Tour of Duty? Any Commendation points not yet spent are lost."))) return;
-            try {
-              await db.update("am_tours", { status: "completed" }, { id: active.id });
-              toast("Tour of Duty completed", "ok");
-              rerender();
-            } catch (e) { toast(e.message ?? "Could not save", "error"); }
-          },
-        }, "Complete Tour of Duty")));
+      body.append(el("div", { class: "am-log-rows" },
+        ...AM_LOGISTICS.map((cat) => {
+          const v = t[cat.key] ?? 0;
+          const effect = v === 2 ? `Surplus: ${cat.surplus}`
+            : v === 0 ? `Deficiency: ${cat.deficiency}`
+            : "No effect this tour.";
+          return el("div", { class: `am-log-row am-log-${v === 2 ? "surplus" : v === 0 ? "deficiency" : "even"}` },
+            el("div", { class: "am-log-row-head" },
+              canEdit
+                ? el("span", { class: "cust-battles" },
+                    el("button", { class: "step-btn", type: "button", "aria-label": `Remove a ${cat.label} point`, onclick: () => setLog(cat.key, v - 1) }, "\u2212"),
+                    el("span", { class: "am-log-count" }, String(v)),
+                    el("button", { class: "step-btn", type: "button", "aria-label": `Add a ${cat.label} point`, onclick: () => setLog(cat.key, v + 1) }, "+"))
+                : el("span", { class: "am-log-count" }, String(v)),
+              el("span", { class: "am-log-chip-name" }, cat.label),
+              el("span", { class: `tag${v === 2 ? " tag-honor" : v === 0 ? " tag-scar" : ""}` }, amLogTag(v)),
+              el("button", {
+                class: "btn-link agenda-info-link", type: "button",
+                "aria-label": `Details for ${cat.label} logistics`,
+                onclick: () => amLogInfoModal(cat, v),
+              }, "info")),
+            el("p", { class: "am-log-effect" }, effect));
+        })));
+      if (canEdit && (t.battles_left ?? 0) === 0 && (t.victories_left ?? 0) === 0) {
+        body.append(el("div", { class: "btn-row" },
+          el("button", {
+            class: "btn btn-primary",
+            onclick: async () => {
+              if (!(await confirmDelete("Complete this Tour of Duty? Any Commendation points not yet spent are lost."))) return;
+              try {
+                await db.update("am_tours", { status: "completed" }, { id: t.id });
+                toast("Tour of Duty completed", "ok");
+                rerender();
+              } catch (e) { toast(e.message ?? "Could not save", "error"); }
+            },
+          }, "Complete Tour of Duty")));
+      }
     }
-  } else if (canEdit) {
-    card.append(el("p", { class: "muted" },
-      "Beginning a tour rolls the battles it will last (D6+4) and the victories it requires (D3+2), then assigns Logistics points."));
-    card.append(el("div", { class: "btn-row" },
-      el("button", { class: "btn btn-primary", onclick: () => openAmTourModal(tracker) }, "Begin Tour of Duty")));
-  }
-  block.append(card);
+    if (canEdit) {
+      body.append(el("div", { class: "btn-row" },
+        el("button", {
+          class: "btn btn-sm btn-danger",
+          onclick: async () => {
+            if (!(await confirmDelete(isActive
+              ? "Delete this Tour of Duty? Its remaining battles, victories and Logistics are lost."
+              : "Delete this past Tour of Duty?"))) return;
+            try {
+              await db.remove("am_tours", { id: t.id });
+              toast("Tour of Duty deleted", "ok");
+              rerender();
+            } catch (e) { toast(e.message ?? "Could not delete", "error"); }
+          },
+        }, "Delete")));
+    }
 
-  // --- past tours
-  if (past.length) {
-    block.append(el("div", { class: "cust-past" },
-      el("h3", { class: "cust-sub-title" }, "Past Tours of Duty"),
-      el("div", { class: "table-wrap" }, el("table", { class: "table" },
-        el("thead", {}, el("tr", {},
-          el("th", {}, "Status"), el("th", {}, "Battles left"), el("th", {}, "Victories left"), el("th", {}, "Logistics (L/M/T/M)"), el("th", {}, {}))),
-        el("tbody", {}, ...past.map((t) => el("tr", {},
-          el("td", {}, t.status === "completed" ? "Completed" : (t.status ?? "")),
-          el("td", {}, String(t.battles_left ?? 0)),
-          el("td", {}, String(t.victories_left ?? 0)),
-          el("td", {}, AM_LOGISTICS.map((c) => String(t[c.key] ?? 0)).join(" / ")),
-          canEdit
-            ? el("td", {}, el("button", {
-                class: "btn btn-sm btn-danger",
-                onclick: async () => {
-                  if (!(await confirmDelete("Delete this past Tour of Duty?"))) return;
-                  try {
-                    await db.remove("am_tours", { id: t.id });
-                    toast("Tour of Duty deleted", "ok");
-                    rerender();
-                  } catch (e) { toast(e.message ?? "Could not delete", "error"); }
-                },
-              }, "Delete"))
-            : null)))))));
+    const row = el("div", { class: "tau-system-row" }, head, body);
+    if (!isActive) { body.hidden = true; caret.textContent = "\u25B8"; }
+    return row;
+  };
+  for (const t of tours) block.append(tourRow(t));
+  if (!tours.length) {
+    block.append(el("p", { class: "muted" }, "No Tours of Duty yet. Begin one before the force's next battle."));
   }
   content.append(block);
+
 
   // --- commendations
   const commBlock = el("section", { class: "manage-block" },
