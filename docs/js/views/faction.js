@@ -1186,6 +1186,8 @@ async function custodesBlock(content, tracker, canEdit) {
     const setBattles = async (next) => {
       const v = Math.max(0, Math.min(CUSTODES_BATTLE_LIMIT, Math.round(next) || 0));
       if (v === (active.battles_fought ?? 0)) { battlesInput.value = String(v); return; }
+      active.battles_fought = v;
+      battlesInput.value = String(v);
       try { await db.update("custodes_endeavours", { battles_fought: v }, { id: active.id }); rerender(); }
       catch (e) { toast(e.message ?? "Could not save", "error"); }
     };
@@ -1675,6 +1677,8 @@ async function amBlock(content, tracker, canEdit) {
       const set = async (next) => {
         const v = Math.max(0, Math.round(next) || 0);
         if (v === (active[field] ?? 0)) { input.value = String(v); return; }
+        active[field] = v;
+        input.value = String(v);
         try { await db.update("am_tours", { [field]: v }, { id: active.id }); rerender(); }
         catch (e) { toast(e.message ?? "Could not save", "error"); }
       };

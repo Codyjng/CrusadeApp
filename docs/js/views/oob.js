@@ -304,12 +304,11 @@ export async function render(content) {
     const valEls = new Map();
     const bump = async (c, delta) => {
       const next = Math.max(0, Math.round(+c.value ?? 0) + delta);
-      try {
-        await db.update("goal_currencies", { value: next }, { id: c.id });
-        c.value = next;
-        const val = valEls.get(c.id);
-        if (val) val.value = String(next);
-      } catch (e) { toast(e.message ?? "Could not save", "error"); }
+      c.value = next;
+      const val = valEls.get(c.id);
+      if (val) val.value = String(next);
+      try { await db.update("goal_currencies", { value: next }, { id: c.id }); }
+      catch (e) { toast(e.message ?? "Could not save", "error"); }
     };
     // necrons: activated bonuses listed beside the awakening points tracker
     let bonusPanel = null;
