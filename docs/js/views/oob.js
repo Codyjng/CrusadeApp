@@ -342,11 +342,31 @@ export async function render(content) {
 
     // custodes: Endeavour status beside the currency cards
     let custodesPanel = null;
+    let custodesCard = null;
     if (tracker) {
       let endeavours = [];
       try { endeavours = await db.select("custodes_endeavours", { eq: { tracker_id: tracker.id } }); } catch {}
       if (fname.includes("custodes") || endeavours.length) {
         const active = endeavours.find((e) => e.status === "active");
+        if (active) {
+          const val = el("input", {
+            class: "step-input", type: "number", min: 0, max: 9,
+            "aria-label": "Battles fought", value: Math.round(+active.battles_fought ?? 0),
+          });
+          const bumpBattles = async (delta) => {
+            const next = Math.max(0, Math.min(9, Math.round(+active.battles_fought ?? 0) + delta));
+            active.battles_fought = next;
+            val.value = String(next);
+            try { await db.update("custodes_endeavours", { battles_fought: next }, { id: active.id }); }
+            catch (e) { toast(e.message ?? "Could not save", "error"); }
+          };
+          val.addEventListener("change", () => bumpBattles(Math.round(+val.value || 0) - Math.round(+active.battles_fought ?? 0)));
+          custodesCard = el("div", { class: "stat-card currency-card" },
+            el("button", { class: "step-btn", type: "button", "aria-label": "Decrease Battles fought", onclick: () => bumpBattles(-1) }, "\u2212"),
+            val,
+            el("button", { class: "step-btn", type: "button", "aria-label": "Increase Battles fought", onclick: () => bumpBattles(1) }, "+"),
+            el("span", { class: "stat-label" }, "Battles fought"));
+        }
         let imps = [];
         if (active) {
           try { imps = await db.select("custodes_imperatives", { eq: { endeavour_id: active.id }, order: "position" }); } catch {}
@@ -369,9 +389,7 @@ export async function render(content) {
           active
             ? el("ul", { class: "bonus-list" },
                 el("li", {},
-                  el("span", { class: "bonus-name" }, activeLine),
-                  el("span", { class: "bonus-right" },
-                    el("span", { class: "bonus-system" }, `${active.battles_fought ?? 0} of 9 battles fought`))),
+                  el("span", { class: "bonus-name" }, activeLine)),
                 ...imps.filter((i) => i.is_completed).map((i) => el("li", {},
                   el("span", { class: "bonus-name" }, i.name),
                   el("span", { class: "bonus-right" },
@@ -444,6 +462,7 @@ export async function render(content) {
           }, "+"),
           el("span", { class: "stat-label" }, c.name ?? "Objective"));
       }));
+    if (custodesCard) cardsEl.append(custodesCard);
 
     content.append(el("section", { class: "faction-obj" },
       el("div", { class: "faction-obj-head" },
@@ -452,9 +471,9 @@ export async function render(content) {
           class: "btn btn-sm",
           onclick: () => { location.hash = `#/faction/${forceId}`; },
         }, "Open faction page")),
-      (currencies.length || bonusPanel || custodesPanel || amPanel)
+      (currencies.length || custodesCard || bonusPanel || custodesPanel || amPanel)
         ? el("div", { class: "faction-obj-row" },
-            ...(currencies.length ? [cardsEl] : []),
+            ...(currencies.length || custodesCard ? [cardsEl] : []),
             ...[bonusPanel, custodesPanel, amPanel].filter(Boolean))
         : el("p", { class: "muted" },
             "This faction tracks special crusade objectives. Open the faction page to see them.")));
