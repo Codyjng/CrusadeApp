@@ -15,11 +15,13 @@ export async function render(content) {
     content.append(el("p", { class: "muted" }, "No forces in this crusade yet."));
     return;
   }
-  const [factions, units, honors, scars, honorLinks, scarLinks] = await Promise.all([
+  const [factions, units, honors, scars] = await Promise.all([
     db.select("factions", { order: "name" }),
     db.select("units", { in: { force_id: forces.map((f) => f.id) } }),
     db.select("battle_honors"),
     db.select("battle_scars"),
+  ]);
+  const [honorLinks, scarLinks] = await Promise.all([
     db.select("unit_battle_honors", { in: { unit_id: units.map((u) => u.id) } }),
     db.select("unit_battle_scars", { in: { unit_id: units.map((u) => u.id) } }),
   ]);
