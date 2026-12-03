@@ -5,10 +5,12 @@ import { el, openModal, closeModal, toast, confirmDelete } from "../ui.js";
 import { state } from "../app.js";
 import * as story from "./story.js";
 import * as standings from "./standings.js";
+import * as allUnits from "./all-units.js";
 
 const TABS = [
   ["story", "Story"],
   ["standings", "Standings"],
+  ["all_units", "All Units"],
   ["blessings", "Blessings"],
   ["requisitions", "Requisitions"],
   ["mechanics", "Crusade mechanics"],
@@ -37,6 +39,7 @@ export async function render(content) {
 
   if (tab === "story") await story.render(pane);
   else if (tab === "standings") await standings.render(pane);
+  else if (tab === "all_units") await allUnits.render(pane);
   else if (tab === "blessings") await blessingsTab(pane);
   else if (tab === "requisitions") await requisitionsTab(pane);
   else await mechanicsTab(pane);

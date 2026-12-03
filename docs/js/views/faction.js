@@ -1149,52 +1149,84 @@ const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
 async function custodesBlock(content, tracker, canEdit) {
   const endeavours = await db.select("custodes_endeavours", { eq: { tracker_id: tracker.id }, order: "created_at" });
   const active = endeavours.find((e) => e.status === "active");
-  const past = endeavours.filter((e) => e.status !== "active");
-  let imps = [];
-  if (active) {
-    imps = await db.select("custodes_imperatives", { eq: { endeavour_id: active.id }, order: "position" });
-  }
-  let claimed = [];
-  if (endeavours.length) {
-    claimed = (await db.select("custodes_imperatives", { in: { endeavour_id: endeavours.map((e) => e.id) }, eq: { is_claimed: true } }))
-      .sort((a, b) => (a.created_at ?? "").localeCompare(b.created_at ?? ""));
-  }
+  const allImps = endeavours.length
+    ? await db.select("custodes_imperatives", { in: { endeavour_id: endeavours.map((e) => e.id) }, order: "position" })
+    : [];
   const dishonours = await db.select("custodes_dishonours", { eq: { tracker_id: tracker.id }, order: "created_at" });
 
   const block = el("section", { class: "manage-block" },
     el("h2", { class: "section-title" }, "Magisterium Lex Ultima"),
     el("p", { class: "muted" },
       active
-        ? `An Endeavour is in progress: ${imps.filter((i) => i.is_completed).length} of 3 Imperatives complete.`
+        ? `An Endeavour is in progress: ${allImps.filter((i) => i.endeavour_id === active.id && i.is_completed).length} of 3 Imperatives complete.`
         : "No Endeavour is in progress. The force may claim the Magisterium Lex Ultima before its next battle."));
   block.append(rulesExplainer([
     "If your force includes Trajann Valoris or any SHIELD-CAPTAIN and you are not on an Endeavour, you can claim the Magisterium Lex Ultima before a battle.",
     "Claiming commences an Endeavour: roll three Imperatives (a D6 of 1-3 uses the Emperor's Domain table, 4-6 the Shadow of the Throne table, then a second D6 picks within it) and complete them in sequence, one at a time.",
     "At the end of a battle, mark the active Imperative complete if you achieved it; the next Imperative then becomes active.",
-    "Complete all three to claim an Endeavour Reward: with all three done you choose which of the three rewards to take. Instant rewards apply immediately; Persistent rewards are noted below and you can select one to be active each battle, adding 1 to your Crusade points for that battle.",
-    "You can abandon an Endeavour at the end of a battle, and an Endeavour not finished within nine battles is abandoned. Abandoning means selecting a Dishonour; if two of the three Imperatives were complete, one of their two rewards is claimed at random and the other is lost.",
+    "Complete all three to claim an Endeavour Reward: with all three done you choose which of the three rewards to take. Instant rewards apply immediately; Persistent rewards are noted on the Endeavour and you can select one to be active each battle, adding 1 to your Crusade points for that battle.",
+    "You can abandon an Endeavour at the end of a battle, and an Endeavour not finished within nine battles is abandoned. Abandoning means selecting a Dishonour, which stays with the force; if two of the three Imperatives were complete, one of their two rewards is claimed at random and the other is lost.",
   ]));
 
-  // --- Endeavour card
-  const card = el("div", { class: "cust-endeavour" });
-  if (active) {
-    const doneCount = imps.filter((i) => i.is_completed).length;
-    const atLimit = active.battles_fought >= CUSTODES_BATTLE_LIMIT;
-    const activeImp = imps.find((i) => !i.is_completed);
+  block.append(el("div", { class: "manage-head" },
+    el("h3", { class: "cust-sub-title" }, "Endeavours"),
+    canEdit && !active
+      ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openCustodesRollModal(tracker, endeavours) }, "+ Endeavour")
+      : null));
 
-    const battlesInput = el("input", { class: "step-input", type: "number", min: 0, max: CUSTODES_BATTLE_LIMIT, "aria-label": "Battles fought", value: active.battles_fought ?? 0 });
+  if (!endeavours.length) {
+    block.append(el("p", { class: "muted" }, "No Endeavours yet."));
+  } else {
+    for (const e of endeavours) {
+      block.append(custodesEndeavourRow(
+        e,
+        allImps.filter((i) => i.endeavour_id === e.id),
+        dishonours.filter((d) => d.endeavour_id === e.id),
+        canEdit));
+    }
+  }
+  content.append(block);
+}
+
+// one Endeavour as a collapsible row, tau-systems style: the active Endeavour
+// starts expanded, completed and abandoned ones start collapsed but keep their
+// claimed rewards and any lasting Dishonours visible on the row and in the body
+function custodesEndeavourRow(e, imps, dishs, canEdit) {
+  const isActive = e.status === "active";
+  const doneCount = imps.filter((i) => i.is_completed).length;
+  const claimedImps = imps.filter((i) => i.is_claimed);
+  const atLimit = (e.battles_fought ?? 0) >= CUSTODES_BATTLE_LIMIT;
+
+  const body = el("div", { class: "tau-system-body" });
+  const caret = el("span", { class: "tau-caret" }, "\u25BE");
+
+  const meta = [`${e.battles_fought ?? 0} battle${(e.battles_fought ?? 0) === 1 ? "" : "s"}`];
+  if (claimedImps.length) meta.push(claimedImps.map((i) => i.name).join(" / "));
+  if (dishs.length) meta.push(`Dishonour: ${dishs.map((d) => d.name).join(", ")}`);
+
+  const head = el("div", {
+    class: "tau-system-head",
+    onclick: () => { body.hidden = !body.hidden; caret.textContent = body.hidden ? "\u25B8" : "\u25BE"; },
+  },
+    caret,
+    el("span", { class: "tau-system-name" }, "Endeavour"),
+    el("span", { class: "tag" + (isActive ? " tag-honor" : "") },
+      isActive ? "Active" : e.status === "completed" ? "Completed" : "Abandoned"),
+    el("span", { class: "tau-system-meta" }, meta.join(" \u00B7 ")));
+
+  if (isActive) {
+    const battlesInput = el("input", { class: "step-input", type: "number", min: 0, max: CUSTODES_BATTLE_LIMIT, "aria-label": "Battles fought", value: e.battles_fought ?? 0 });
     const setBattles = async (next) => {
       const v = Math.max(0, Math.min(CUSTODES_BATTLE_LIMIT, Math.round(next) || 0));
-      if (v === (active.battles_fought ?? 0)) { battlesInput.value = String(v); return; }
-      active.battles_fought = v;
+      if (v === (e.battles_fought ?? 0)) { battlesInput.value = String(v); return; }
+      e.battles_fought = v;
       battlesInput.value = String(v);
-      try { await db.update("custodes_endeavours", { battles_fought: v }, { id: active.id }); rerender(); }
-      catch (e) { toast(e.message ?? "Could not save", "error"); }
+      try { await db.update("custodes_endeavours", { battles_fought: v }, { id: e.id }); rerender(); }
+      catch (err) { toast(err.message ?? "Could not save", "error"); }
     };
     battlesInput.addEventListener("change", () => setBattles(+battlesInput.value));
-    const battles = el("span", { class: "cust-battles-num" }, `${active.battles_fought} of ${CUSTODES_BATTLE_LIMIT}`);
-    card.append(el("div", { class: "cust-endeavour-head" },
-      el("h3", { class: "cust-endeavour-title" }, "Endeavour in progress"),
+    const battles = el("span", { class: "cust-battles-num" }, `${e.battles_fought ?? 0} of ${CUSTODES_BATTLE_LIMIT}`);
+    body.append(el("div", { class: "cust-endeavour-head" },
       canEdit
         ? el("span", { class: "cust-battles" },
             el("button", { class: "step-btn", type: "button", "aria-label": "Remove a battle", onclick: () => setBattles((+battlesInput.value || 0) - 1) }, "\u2212"),
@@ -1202,38 +1234,26 @@ async function custodesBlock(content, tracker, canEdit) {
             el("button", { class: "step-btn", type: "button", "aria-label": "Add a battle", onclick: () => setBattles((+battlesInput.value || 0) + 1) }, "+"),
             el("span", { class: "cust-battles-label" }, "battles fought"))
         : battles));
-
     if (atLimit) {
-      card.append(el("p", { class: "cust-warning" },
+      body.append(el("p", { class: "cust-warning" },
         "The Endeavour has reached its nine-battle limit and is abandoned. Select a Dishonour to close it out."));
     }
-
-    card.append(el("div", { class: "cust-imp-list" },
+    const activeImp = imps.find((i) => !i.is_completed);
+    body.append(el("div", { class: "cust-imp-list" },
       ...imps.map((imp) => custodesImpRow(imp, activeImp, atLimit, canEdit))));
-
     const actions = el("div", { class: "btn-row" });
     if (canEdit && doneCount === 3) {
-      actions.append(el("button", { class: "btn btn-primary", onclick: () => openCustodesClaimModal(active, imps) }, "Claim Endeavour Reward"));
+      actions.append(el("button", { class: "btn btn-primary", onclick: () => openCustodesClaimModal(e, imps) }, "Claim Endeavour Reward"));
     }
     if (canEdit) {
-      actions.append(el("button", { class: "btn btn-danger", onclick: () => openCustodesAbandonModal(active, imps) }, "Abandon Endeavour"));
+      actions.append(el("button", { class: "btn btn-danger", onclick: () => openCustodesAbandonModal(e, imps) }, "Abandon Endeavour"));
     }
-    if (actions.children.length) card.append(actions);
-  } else if (canEdit) {
-    card.append(el("p", { class: "muted" },
-      "Claiming the Magisterium Lex Ultima rolls three Imperatives that must be completed in sequence over your next battles."));
-    card.append(el("div", { class: "btn-row" },
-      el("button", { class: "btn btn-primary", onclick: () => openCustodesRollModal(tracker, endeavours) }, "Claim the Magisterium Lex Ultima")));
-  }
-  block.append(card);
-
-  // --- claimed Endeavour Rewards
-  if (claimed.length) {
-    block.append(el("div", { class: "cust-rewards" },
-      el("h3", { class: "cust-sub-title" }, "Endeavour Rewards claimed"),
-      el("p", { class: "muted" }, "Before each battle, select one Persistent reward to be active for that battle."),
-      el("ul", { class: "bonus-list" },
-        ...claimed.map((c) => el("li", {},
+    if (actions.children.length) body.append(actions);
+  } else {
+    if (e.outcome) body.append(el("p", { class: "muted" }, e.outcome));
+    if (claimedImps.length) {
+      body.append(el("ul", { class: "bonus-list" },
+        ...claimedImps.map((c) => el("li", {},
           el("span", { class: "bonus-name" }, c.name),
           el("span", { class: "bonus-right" },
             el("span", { class: "bonus-system" }, c.reward_kind === "persistent" ? "Persistent" : "Instant"),
@@ -1243,65 +1263,30 @@ async function custodesBlock(content, tracker, canEdit) {
               onclick: () => openModal(`${c.name} reward`, el("div", { class: "agenda-info" },
                 el("p", { class: "agenda-info-type" }, c.reward_kind === "persistent" ? "Persistent Endeavour Reward" : "Instant Endeavour Reward"),
                 c.reward_text ? el("p", {}, c.reward_text) : null)),
-            }, "info")))))));
-  }
-
-  // --- past Endeavours
-  if (past.length) {
-    block.append(el("div", { class: "cust-past" },
-      el("h3", { class: "cust-sub-title" }, "Past Endeavours"),
-      el("div", { class: "table-wrap" }, el("table", { class: "table" },
-        el("thead", {}, el("tr", {},
-          el("th", {}, "Status"), el("th", {}, "Battles"), el("th", {}, "Outcome"))),
-        el("tbody", {}, ...past.map((e) => el("tr", {},
-          el("td", { class: "td-lead" }, e.status === "completed" ? "Completed" : "Abandoned"),
-          el("td", {}, `${e.battles_fought ?? 0}`),
-          el("td", {}, e.outcome ?? ""))))))));
-  }
-
-  // --- Dishonours
-  const dishBlock = el("div", { class: "cust-dishonours" },
-    el("div", { class: "manage-head" },
-      el("h3", { class: "cust-sub-title" }, "Dishonours"),
-      canEdit && dishonours.length
-        ? el("button", { class: "btn btn-sm btn-primary", onclick: () => openCustodesDishonourModal(tracker) }, "+ Dishonour")
-        : null));
-  if (dishonours.length) {
-    dishBlock.append(el("ul", { class: "bonus-list" },
-      ...dishonours.map((d) => el("li", { class: "cust-dish-row" },
-        el("span", { class: "bonus-name" }, d.name),
-        el("span", { class: "bonus-right" },
+            }, "info"))))));
+      if (claimedImps.some((c) => c.reward_kind === "persistent")) {
+        body.append(el("p", { class: "muted" }, "Before each battle, select one Persistent reward to be active for that battle."));
+      }
+    }
+    for (const d of dishs) {
+      body.append(el("div", { class: "necron-bonus cust-imp" },
+        el("div", { class: "necron-bonus-head" },
+          el("span", { class: "necron-bonus-name" }, d.name),
+          el("span", { class: "tag tag-scar" }, "Dishonour"),
           el("span", { class: "bonus-system" }, d.created_at ? fmtDate(d.created_at) : ""),
-          canEdit
-            ? el("button", {
-                class: "btn-link agenda-info-link", type: "button", "aria-label": `Details for ${d.name}`,
-                onclick: () => openModal(d.name, el("div", { class: "agenda-info" },
-                  el("p", { class: "agenda-info-type" }, "Dishonour"),
-                  d.description ? el("p", {}, d.description) : null)),
-              }, "info")
-            : null,
-          canEdit
-            ? el("button", {
-                class: "btn-link agenda-info-link", type: "button",
-                onclick: async () => {
-                  if (!(await confirmDelete(`Remove the Dishonour "${d.name}" from the log?`))) return;
-                  try { await db.remove("custodes_dishonours", { id: d.id }); toast("Dishonour removed", "ok"); rerender(); }
-                  catch (e) { toast(e.message ?? "Could not save", "error"); }
-                },
-              }, "remove")
-            : null))),
-      ...dishonours.map((d) => (d.description
-        ? el("li", { class: "cust-dish-desc" }, d.description)
-        : null))));
-  } else {
-    dishBlock.append(el("p", { class: "muted" }, "No Dishonours recorded."));
-    if (canEdit) {
-      dishBlock.append(el("button", { class: "btn btn-sm btn-primary", onclick: () => openCustodesDishonourModal(tracker) }, "+ Dishonour"));
+          el("button", {
+            class: "btn-link agenda-info-link", type: "button", "aria-label": `Details for ${d.name}`,
+            onclick: () => openModal(d.name, el("div", { class: "agenda-info" },
+              el("p", { class: "agenda-info-type" }, "Dishonour"),
+              d.description ? el("p", {}, d.description) : null)),
+          }, "info")),
+        d.description ? el("p", { class: "necron-bonus-desc" }, d.description) : null));
     }
   }
-  block.append(dishBlock);
 
-  content.append(block);
+  const row = el("div", { class: "tau-system-row" }, head, body);
+  if (!isActive) { body.hidden = true; caret.textContent = "\u25B8"; }
+  return row;
 }
 
 function custodesImpRow(imp, activeImp, atLimit, canEdit) {
@@ -1495,6 +1480,7 @@ function openCustodesAbandonModal(active, imps) {
             }
             await db.insert("custodes_dishonours", {
               tracker_id: active.tracker_id,
+              endeavour_id: active.id,
               name: dish.name,
               description: dish.description,
             });
@@ -1507,39 +1493,6 @@ function openCustodesAbandonModal(active, imps) {
       }, "Abandon Endeavour"))));
 }
 
-function openCustodesDishonourModal(tracker) {
-  const name = el("select", { class: "select" },
-    ...CUSTODES_DISHONOUR_CATALOG.map((d) => el("option", { value: d.name }, d.name)));
-  const detail = el("textarea", { class: "input", rows: 3 });
-  detail.value = CUSTODES_DISHONOUR_CATALOG[0].description;
-  name.addEventListener("change", () => {
-    detail.value = CUSTODES_DISHONOUR_CATALOG.find((d) => d.name === name.value)?.description ?? "";
-  });
-  const err = el("p", { class: "form-error", hidden: true });
-  openModal("Record Dishonour", el("div", {},
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Dishonour"), name),
-    el("label", { class: "field" }, el("span", { class: "field-label" }, "Effect"), detail),
-    err,
-    el("div", { class: "btn-row" },
-      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
-      el("button", {
-        class: "btn btn-primary",
-        onclick: async () => {
-          err.hidden = true;
-          if (!name.value) { err.textContent = "Select a Dishonour."; err.hidden = false; return; }
-          try {
-            await db.insert("custodes_dishonours", {
-              tracker_id: tracker.id,
-              name: name.value,
-              description: detail.value.trim() || null,
-            });
-            closeModal();
-            toast("Dishonour recorded", "ok");
-            rerender();
-          } catch (e) { err.textContent = e.message ?? "Could not save"; err.hidden = false; }
-        },
-      }, "Record"))));
-}
 // ---- Astra Militarum: tours of duty, logistics and commendations (tracker-scoped)
 const AM_LOGISTICS = [
   { key: "lexmechanicus", label: "Lexmechanicus",

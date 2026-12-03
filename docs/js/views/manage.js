@@ -224,7 +224,20 @@ function openMemberModal(members, players, member = null) {
           };
           try {
             if (member) await db.update("campaign_members", row, { campaign_id: state.campaignId, player_id: member.player_id });
-            else await db.insert("campaign_members", { ...row, campaign_id: state.campaignId });
+            else {
+              await db.insert("campaign_members", { ...row, campaign_id: state.campaignId });
+              // every player gets an order of battle the moment they join, so
+              // leaders can review it right away (empty until they fill it in)
+              const existing = await db.select("forces", { eq: { campaign_id: state.campaignId, player_id: player.value } });
+              if (!existing.length) {
+                const pname = players.find((p) => p.id === player.value)?.name ?? "Player";
+                await db.insert("forces", {
+                  campaign_id: state.campaignId,
+                  player_id: player.value,
+                  name: `${pname}'s force`,
+                });
+              }
+            }
             closeModal(); toast("Saved", "ok");
             window.dispatchEvent(new HashChangeEvent("hashchange"));
           } catch (e) { err.textContent = e.message; err.hidden = false; }
