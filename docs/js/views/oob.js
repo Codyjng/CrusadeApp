@@ -440,6 +440,26 @@ export async function render(content) {
       }
     }
 
+    // orks: Waaagh! stage and boss beside the Stompin' Points card
+    let orksPanel = null;
+    if (tracker && fname.includes("ork")) {
+      const spCur = currencies.find((c) => (c.name ?? "").replace(/[\u2018\u2019]/g, "'").trim().toLowerCase() === "stompin' points");
+      const sp = Math.round(+spCur?.value ?? 0);
+      const orkStages = [["Gathering", "0-9"], ["Escalating", "10-24"], ["Thunderous", "25-49"], ["All-Conquering", "50+"]];
+      const si = sp >= 50 ? 3 : sp >= 25 ? 2 : sp >= 10 ? 1 : 0;
+      const boss = units.find((u) => u.id === tracker.boss_unit_id) ?? null;
+      orksPanel = el("div", { class: "bonus-panel" },
+        el("h3", { class: "bonus-panel-title" }, "Waaagh!"),
+        el("ul", { class: "bonus-list" },
+          el("li", {},
+            el("span", { class: "bonus-name" }, `Stage ${si + 1}: ${orkStages[si][0]}`),
+            el("span", { class: "bonus-right" },
+              el("span", { class: "bonus-system" }, `${sp} Stompin' points`))),
+          el("li", {},
+            el("span", { class: "bonus-name" }, "Waaagh!Boss"),
+            el("span", { class: "bonus-right" },
+              el("span", { class: "bonus-system" }, boss ? boss.name : "None selected")))));
+    }
     const cardsEl = el("div", { class: "stat-cards" },
       ...currencies.map((c) => {
         const val = el("input", {
@@ -471,10 +491,10 @@ export async function render(content) {
           class: "btn btn-sm",
           onclick: () => { location.hash = `#/faction/${forceId}`; },
         }, "Open faction page")),
-      (currencies.length || custodesCard || bonusPanel || custodesPanel || amPanel)
+      (currencies.length || custodesCard || bonusPanel || custodesPanel || amPanel || orksPanel)
         ? el("div", { class: "faction-obj-row" },
             ...(currencies.length || custodesCard ? [cardsEl] : []),
-            ...[bonusPanel, custodesPanel, amPanel].filter(Boolean))
+            ...[bonusPanel, custodesPanel, amPanel, orksPanel].filter(Boolean))
         : el("p", { class: "muted" },
             "This faction tracks special crusade objectives. Open the faction page to see them.")));
   }

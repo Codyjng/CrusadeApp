@@ -112,6 +112,7 @@ async function factionBlock(content, force, faction, tracker, canEdit, hasCurren
   else if (name === "necrons") await necronBlock(content, tracker, canEdit);
   else if (name === "adeptus custodes") await custodesBlock(content, tracker, canEdit);
   else if (name === "astra militarum") await amBlock(content, tracker, canEdit);
+  else if (name === "orks") await orksBlock(content, tracker, canEdit, force.id);
   else content.append(el("p", { class: "muted" },
     hasCurrencies
       ? "This faction has no special crusade tracking yet, only its goal currencies above."
@@ -1965,3 +1966,116 @@ function openObjectiveModal(objective, tracker) {
       }, objective ? "Save" : "Add"))));
 }
 
+// ------------------------------------------------------------------ orks
+const ORK_STAGES = [
+  {
+    name: "Stage 1: Gathering Waaagh!",
+    range: "0-9",
+    gain: "After each battle, gain 1 Stompin' point.",
+    ruction: "You cannot suffer Orky Ructions.",
+    unlocks: "None yet",
+  },
+  {
+    name: "Stage 2: Escalating Waaagh!",
+    range: "10-24",
+    gain: "After each battle, gain 1 Stompin' point.",
+    ruction: "Ruction test after each battle, subtract 1 from the result if you lost it.",
+    unlocks: "Kustom Jobs",
+  },
+  {
+    name: "Stage 3: Thunderous Waaagh!",
+    range: "25-49",
+    gain: "After each battle, gain 2 Stompin' points.",
+    ruction: "Ruction test after each battle, subtract 1 from the result if you lost it.",
+    unlocks: "Kustom Jobs, Bestest Bossloot",
+  },
+  {
+    name: "Stage 4: All-Conquering Waaagh!",
+    range: "50+",
+    gain: "No more Stompin' points are gained. The Waaagh! is as big as it gets.",
+    ruction: "Ruction test after each battle, subtract 2 from the result if you lost it.",
+    unlocks: "Kustom Jobs, Bestest Bossloot, Massive Waaagh! (2 Requisition points per battle and one extra Marked for Greatness pick)",
+  },
+];
+const ORK_MINOR_RUCTIONS = [
+  ["UNRULY MOBS", "Select two ORKS INFANTRY units from your Order of Battle with the lowest XP, then roll one D6 for each of those units (re-rolling duplicate results): the unit you roll higher for gains 2XP; the other unit must take an Out of Action test."],
+  ["RECKLESS MEKS", "Select one ORKS VEHICLE unit from your Order of Battle. Treat that unit as if it had just failed an Out of Action test. You can then select one MEK unit from your Order of Battle to gain 2XP."],
+  ["IMPATIENT IRRITABILITY", "During your next battle, until you use the Waaagh! army rule, reduce the Leadership characteristic of ORKS units from your Crusade army by 1."],
+  ["THIEVIN' GITS", "Select one ORKS CHARACTER model from your Order of Battle that has an Enhancement or Crusade Relic, then select one of those Enhancements or Crusade Relics. Until the end of the next battle, that model cannot use that Enhancement or Crusade Relic. If you win the battle, that CHARACTER model gains 3XP."],
+  ["ROWDY YOOFS", "The next time you purchase the Increase Supply Limit Requisition, it costs 1 additional Requisition point."],
+  ["CONFRAZZLED BY MIND MONSTERS", "During your next battle, at the start of the battle round, ORKS PSYKER units from your Crusade army that start your Command phase on the battlefield must take a Battle-shock test, even if their unit is not Below Half-strength. After the battle, each ORKS PSYKER unit from your Crusade army that is not destroyed gains 3XP."],
+];
+const ORK_MAJOR_RUCTIONS = [
+  ["RUCKUS IN DA RANKS", "Select one ORKS INFANTRY unit from your Order of Battle; that unit gains one Battle Scar."],
+  ["EXTERNAL COMBUSTION TEST", "Select one ORKS VEHICLE unit from your Order of Battle; that unit gains one Battle Scar."],
+  ["LAST BOSS STANDIN'", "Select two ORKS CHARACTER units from your Order of Battle, then roll one D6 for each of those units, adding 2 to the result if the unit being rolled for is your Waaagh!Boss (re-rolling duplicate results): the unit you roll higher for gains 3XP; the other unit gains D3 Battle Scars."],
+  ["UNSTABLE DISCHARGE", "Select one of the following to apply: reduce your Stompin' points by 10, or select one WEIRDBOY or WURRBOY model from your Order of Battle; that model gains one Battle Scar."],
+  ["FIZZLIN' MOMENTUM", "During your next battle, you cannot use the Waaagh! army rule in the first or second battle rounds."],
+  ["LOST IN DA WARP", "Reduce your Requisition points to 0. If your number of Requisition points is already 0, reduce your Stompin' points by 10 instead."],
+];
+
+async function orksBlock(content, tracker, canEdit, forceId) {
+  const [currencies, units] = await Promise.all([
+    loadCurrencies(tracker, tracker.faction_id),
+    db.select("units", { eq: { force_id: forceId }, order: "name" }),
+  ]);
+  const spCur = currencies.find((c) => normName(c.name) === "stompin' points");
+  const sp = Math.round(+spCur?.value ?? 0);
+  const stageIdx = sp >= 50 ? 3 : sp >= 25 ? 2 : sp >= 10 ? 1 : 0;
+  const boss = units.find((u) => u.id === tracker.boss_unit_id) ?? null;
+
+  const block = el("section", { class: "manage-block" },
+    el("div", { class: "manage-head" },
+      el("h2", { class: "section-title" }, "Launching the Waaagh!"),
+      canEdit
+        ? el("select", {
+            class: "select", "aria-label": "Waaagh!Boss",
+            onchange: async (e) => {
+              try {
+                await db.update("faction_goal_trackers", { boss_unit_id: e.target.value || null }, { id: tracker.id });
+                toast("Waaagh!Boss saved", "ok");
+              } catch (err) { toast(err.message ?? "Could not save", "error"); }
+            },
+          },
+            el("option", { value: "", selected: !tracker.boss_unit_id }, "No Waaagh!Boss selected"),
+            ...units.map((u) => el("option", { value: u.id, selected: u.id === tracker.boss_unit_id }, u.name)))
+        : el("span", { class: "muted" }, boss ? `Waaagh!Boss: ${boss.name}` : "No Waaagh!Boss selected")));
+
+  block.append(el("p", { class: "muted" },
+    "Current stage: ",
+    el("strong", {}, ORK_STAGES[stageIdx].name),
+    ` (${ORK_STAGES[stageIdx].range} Stompin' points)`));
+
+  block.append(el("div", { class: "table-wrap" }, el("table", { class: "table" },
+    el("thead", {}, el("tr", {},
+      el("th", {}, "Stage"), el("th", {}, "Stompin' points"), el("th", {}, "After each battle"),
+      el("th", {}, "Orky Ruction"), el("th", {}, "Unlocks"))),
+    el("tbody", {}, ...ORK_STAGES.map((s, i) => el("tr", {},
+      el("td", { class: "td-lead" }, i === stageIdx ? `${s.name} (current)` : s.name),
+      el("td", {}, s.range),
+      el("td", {}, s.gain),
+      el("td", {}, s.ruction),
+      el("td", {}, s.unlocks)))))));
+
+  block.append(rulesExplainer([
+    "When you create your Order of Battle, select one WARBOSS unit from your Crusade force to be your Waaagh!Boss using the selector above. That unit gains the WAAAGH!BOSS keyword, which allows it to take unique upgrades and interact with other Ork Crusade rules.",
+    "If your Waaagh!Boss is removed from your Order of Battle (for example after receiving too many Battle Scars), your force loses 20 Stompin' points and you must select another WARBOSS unit as the new Waaagh!Boss.",
+    "Stompin' points are gained by: each increase of your Supply Limit (+1), each battle you win (+2), each time you destroy the enemy WARLORD (+2), and each time an ORKS CHARACTER unit reaches Legendary rank (+5).",
+    "At Stage 2 or higher you must take a Ruction test after each battle: a Leadership test using your Waaagh!Boss' Leadership characteristic, with the modifier for your current stage (see the table above).",
+    "If the test is failed without rolling doubles, choose either a Minor Ruction (roll on the table below) or lose 10 Stompin' points. If it is failed on a double, choose either a Major Ruction or lose 15 Stompin' points.",
+    "Each Major Ruction can only occur once per Waaagh! stage, but if you regress to an earlier stage in which one previously occurred, it can occur again.",
+  ]));
+  content.append(block);
+
+  const ructionTable = (title, rows) => el("section", { class: "manage-block" },
+    el("h2", { class: "section-title" }, title),
+    el("div", { class: "table-wrap" }, el("table", { class: "table" },
+      el("thead", {}, el("tr", {},
+        el("th", {}, "D6"), el("th", {}, "Ruction"), el("th", {}, "Effect"))),
+      el("tbody", {}, ...rows.map((r, i) => el("tr", {},
+        el("td", {}, String(i + 1)),
+        el("td", { class: "td-lead" }, r[0]),
+        el("td", {}, r[1])))))));
+  content.append(ructionTable("Minor Ructions", ORK_MINOR_RUCTIONS));
+  content.append(ructionTable("Major Ructions", ORK_MAJOR_RUCTIONS));
+}
