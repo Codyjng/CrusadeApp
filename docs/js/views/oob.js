@@ -453,11 +453,10 @@ export async function render(content) {
           class: "btn btn-sm",
           onclick: () => { location.hash = `#/faction/${forceId}`; },
         }, "Open faction page")),
-      currencies.length
-        ? (bonusPanel || custodesPanel
-            ? el("div", { class: "faction-obj-row" }, cardsEl,
-                ...[bonusPanel, custodesPanel, amPanel].filter(Boolean))
-            : cardsEl)
+      (currencies.length || bonusPanel || custodesPanel || amPanel)
+        ? el("div", { class: "faction-obj-row" },
+            ...(currencies.length ? [cardsEl] : []),
+            ...[bonusPanel, custodesPanel, amPanel].filter(Boolean))
         : el("p", { class: "muted" },
             "This faction tracks special crusade objectives. Open the faction page to see them.")));
   }
