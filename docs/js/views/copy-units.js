@@ -39,7 +39,7 @@ export async function openCopyUnits(targetForce) {
       unitLists.append(el("label", { class: "check copy-row" }, cb,
         el("span", { class: "copy-name" }, u.name),
         el("span", { class: "copy-meta" },
-          `${u.battlefield_role ?? ""}${u.points ? ` · ${u.points} pts` : ""} · ${u.xp ?? 0} XP`,
+          `${u.points ? `${u.points} pts · ` : ""}${u.xp ?? 0} XP`,
           u.destroyed ? el("span", { class: "tag tag-dead" }, "Destroyed") : null)));
     }
   };
@@ -90,7 +90,7 @@ export async function openCopyUnits(targetForce) {
       ]);
       for (const u of units) {
         const created = await db.insert("units", {
-          name: u.name, battlefield_role: u.battlefield_role, points: u.points ?? 0,
+          name: u.name, points: u.points ?? 0,
           xp: u.xp ?? 0, tyrannic_war_vet_tally: u.tyrannic_war_vet_tally ?? 0,
           unit_composition: u.unit_composition, enhancements: u.enhancements,
           notes: u.notes,

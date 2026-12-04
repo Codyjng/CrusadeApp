@@ -93,7 +93,6 @@ export async function render(content) {
       })));
   };
 
-  const roleOrder = ["Character", "Battleline", "Troops", "Elite", "Fast Attack", "Heavy Support", "Units"];
   const cardsBtn = el("button", {
     class: `view-btn${allView === "cards" ? " active" : ""}`,
     onclick: () => setView("cards"),
@@ -150,7 +149,7 @@ export async function render(content) {
     if (allFilter.search) {
       const q = allFilter.search.toLowerCase();
       shown = shown.filter((u) => [
-        u.name, u.battlefield_role, u.enhancements, u.unit_composition, u.notes,
+        u.name, u.enhancements, u.unit_composition, u.notes,
         forceById[u.force_id]?.name, u.points, u.xp,
       ].some((v) => String(v ?? "").toLowerCase().includes(q)));
     }
@@ -168,19 +167,16 @@ export async function render(content) {
     clearBtn.hidden = !allFilter.search && !allFilter.active && !allFilter.force && !allFilter.sort;
     countLabel.textContent = `${shown.length} of ${units.length}`;
     grid.replaceChildren();
-    const groups = {};
-    for (const u of shown) (groups[u.battlefield_role ?? "Units"] ??= []).push(u);
-    for (const role of roleOrder.concat(Object.keys(groups).filter((g) => !roleOrder.includes(g)))) {
-      if (!groups[role]) continue;
-      grid.append(el("div", { class: "unit-role-head" },
-        el("h3", { class: "unit-role" }, role)));
-      grid.append(allView === "list"
-        ? unitList(groups[role])
-        : el("div", { class: "unit-cards" },
-            ...groups[role].map((u) => unitCard(u))));
-    }
-    if (!Object.keys(groups).length)
+    if (!shown.length)
       grid.append(el("p", { class: "muted" }, "No units match the current filters."));
+    else {
+      grid.append(el("div", { class: "unit-role-head" },
+        el("h3", { class: "unit-role" }, "Units")));
+      grid.append(allView === "list"
+        ? unitList(shown)
+        : el("div", { class: "unit-cards" },
+            ...shown.map((u) => unitCard(u))));
+    }
   };
 
   content.append(el("div", { class: "force-bar" },

@@ -568,7 +568,6 @@ export async function render(content) {
             "This faction tracks special crusade objectives. Open the faction page to see them.")));
   }
 
-  const roleOrder = ["Character", "Battleline", "Troops", "Elite", "Fast Attack", "Heavy Support", "Units"];
   const rerender = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
   const cardsBtn = el("button", {
     class: `view-btn${unitView === "cards" ? " active" : ""}`,
@@ -642,7 +641,7 @@ export async function render(content) {
     if (unitFilter.search) {
       const q = unitFilter.search.toLowerCase();
       shown = shown.filter((u) => [
-        u.name, u.battlefield_role, u.enhancements, u.unit_composition, u.notes,
+        u.name, u.enhancements, u.unit_composition, u.notes,
         u.points, u.xp,
       ].some((v) => String(v ?? "").toLowerCase().includes(q)));
     }
@@ -659,25 +658,16 @@ export async function render(content) {
     clearBtn.hidden = !unitFilter.search && !unitFilter.active && !unitFilter.sort;
     countLabel.textContent = `${shown.length} of ${units.length}`;
     grid.replaceChildren();
-    const groups = {};
-    for (const u of shown) (groups[u.battlefield_role ?? "Units"] ??= []).push(u);
-    let togglePlaced = false;
-    for (const role of roleOrder.concat(Object.keys(groups).filter((g) => !roleOrder.includes(g)))) {
-      if (!groups[role]) continue;
-      // the Cards/List toggle sits on the right side of the "Units" heading
-      // (or the first heading when every unit carries a battlefield role)
-      const showToggle = role === "Units" || (!togglePlaced && !groups.Units);
-      if (showToggle) togglePlaced = true;
-      grid.append(el("div", { class: "unit-role-head" },
-        el("h3", { class: "unit-role" }, role),
-        showToggle ? headActions : null));
-      grid.append(unitView === "list"
-        ? unitList(groups[role], honorLinks, scarLinks, honorById, scarById)
-        : el("div", { class: "unit-cards" },
-            ...groups[role].map((u) => unitCard(u, honorLinks, scarLinks, honorById, scarById))));
-    }
-    if (Object.keys(groups).length === 0)
+    if (!shown.length)
       grid.append(el("p", { class: "muted" }, "No units match the current filters."));
+    else {
+      grid.append(el("div", { class: "unit-role-head" },
+        el("h3", { class: "unit-role" }, "Units"), headActions));
+      grid.append(unitView === "list"
+        ? unitList(shown, honorLinks, scarLinks, honorById, scarById)
+        : el("div", { class: "unit-cards" },
+            ...shown.map((u) => unitCard(u, honorLinks, scarLinks, honorById, scarById))));
+    }
   };
   if (units.length) {
     content.append(toolbar);
