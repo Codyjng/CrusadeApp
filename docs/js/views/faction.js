@@ -105,7 +105,16 @@ async function currenciesBlock(content, tracker, canEdit, faction) {
       stepperControl({
         label: `${c.name} value`, value: c.value ?? 0, canEdit, showLabel: false,
         onChange: async (next) => {
-          try { await db.update("goal_currencies", { value: next }, { id: c.id }); toast("Saved", "ok"); }
+          try {
+            await db.update("goal_currencies", { value: next }, { id: c.id });
+            toast("Saved", "ok");
+            if (normName(c.name) === "stompin' points") {
+              const stage = (v) => (v >= 50 ? 3 : v >= 25 ? 2 : v >= 10 ? 1 : 0);
+              if (stage(Math.round(+c.value ?? 0)) !== stage(Math.round(+next ?? 0))) {
+                window.dispatchEvent(new HashChangeEvent("hashchange"));
+              }
+            }
+          }
           catch (err) { toast(err.message ?? "Could not save", "error"); }
         },
       }))));

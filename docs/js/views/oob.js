@@ -536,8 +536,18 @@ export async function render(content) {
           canEdit: true,
           showLabel: false,
           onChange: async (next) => {
+            const prev = c.value;
             c.value = next;
-            try { await db.update("goal_currencies", { value: next }, { id: c.id }); }
+            try {
+              await db.update("goal_currencies", { value: next }, { id: c.id });
+              const nm = (c.name ?? "").replace(/[\u2018\u2019]/g, "'").trim().toLowerCase();
+              if (nm === "stompin' points") {
+                const stage = (v) => (v >= 50 ? 3 : v >= 25 ? 2 : v >= 10 ? 1 : 0);
+                if (stage(Math.round(+prev ?? 0)) !== stage(Math.round(+next ?? 0))) {
+                  window.dispatchEvent(new HashChangeEvent("hashchange"));
+                }
+              }
+            }
             catch (e) { toast(e.message ?? "Could not save", "error"); }
           },
         }),
