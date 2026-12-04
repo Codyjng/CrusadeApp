@@ -422,6 +422,9 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
     err,
     el("div", { class: "btn-row" },
       el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      battleId
+        ? el("button", { class: "btn", onclick: duplicateBattle }, "Duplicate")
+        : null,
       battleId && (isLeaderMode || battle?.created_by === state.me.id)
         ? el("button", { class: "btn btn-danger", onclick: deleteBattle }, "Delete")
         : null,
@@ -541,6 +544,32 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
       }
       closeModal();
       toast(battleId ? "Battle saved" : "Battle created", "ok");
+      document.dispatchEvent(new CustomEvent("data-changed"));
+      rerender();
+    } catch (e) { err.textContent = e.message; err.hidden = false; }
+  }
+
+  // duplicate this battle as a fresh one: same phase, size, date, notes and
+  // participants (same teams), name suffixed " (copy)". Results, VP, agendas,
+  // blessings and requisition spends are NOT copied, so nothing is
+  // double-counted and the copy is ready to fill in after a rematch.
+  async function duplicateBattle() {
+    err.hidden = true;
+    try {
+      const created = await db.insert("battles", {
+        campaign_phase_id: phase.value, table_size: size.value,
+        name: `${name.value.trim() || "Unnamed battle"} (copy)`,
+        battle_date: date.value || null,
+        notes: notes.value.trim() || null,
+        created_by: state.me.id,
+      });
+      const bid = created[0].id;
+      const parts = rows
+        .filter((r) => !r.removed && r.forceSel.value)
+        .map((r) => ({ battle_id: bid, force_id: r.forceSel.value, team: r.seat }));
+      if (parts.length) await db.insert("battle_participants", parts);
+      closeModal();
+      toast("Battle duplicated", "ok");
       document.dispatchEvent(new CustomEvent("data-changed"));
       rerender();
     } catch (e) { err.textContent = e.message; err.hidden = false; }
