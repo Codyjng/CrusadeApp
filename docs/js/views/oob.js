@@ -837,7 +837,9 @@ export async function openForceModal(force = null) {
               } catch {}
             }
             closeModal();
-            render(document.querySelector(".view"));
+            // go through the router so the page is cleared and re-rendered,
+            // not appended to (a direct render() call duplicated the force)
+            window.dispatchEvent(new HashChangeEvent("hashchange"));
           } catch (e) { err.textContent = e.message; err.hidden = false; }
         },
       }, force ? "Save" : "Create"))));
