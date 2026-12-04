@@ -9,12 +9,13 @@ export async function render(content) {
     content.append(el("p", { class: "muted" }, "Select a crusade first."));
     return;
   }
-  const [phases, forces, alliances, members, players] = await Promise.all([
+  const [phases, forces, alliances, members, players, scoring] = await Promise.all([
     db.select("campaign_phases", { eq: { campaign_id: state.campaignId }, order: "phase" }),
     db.select("forces", { eq: { campaign_id: state.campaignId }, order: "name" }),
     loadAlliances(),
     db.select("campaign_members", { eq: { campaign_id: state.campaignId } }),
     db.select("players"),
+    db.select("campaign_scoring", { eq: { campaign_id: state.campaignId } }),
   ]);
   const battles = phases.length
     ? await db.select("battles", { in: { campaign_phase_id: phases.map((p) => p.id) } })
@@ -85,6 +86,42 @@ export async function render(content) {
       a.name, a.phaseWins, a.played, a.won, a.drawn, a.lost, a.vp,
     ]),
     "No alliances recorded."));
+
+  // ---- alliance points by phase: an alliance scores once per battle, even
+  // when several of its members played. Result per battle: win if any member
+  // won, else draw if any member drew, else loss.
+  const scoringBySize = Object.fromEntries(scoring.map((s) => [s.battle_size, s]));
+  const fallbackScoring = scoringBySize["Incursion"] ?? null;
+  const phasePts = Object.fromEntries(alliances.map((a) => [a.id,
+    { ...Object.fromEntries(phases.map((p) => [p.id, 0])), total: 0 }]));
+  for (const b of battles) {
+    const sc = scoringBySize[b.table_size] ?? fallbackScoring;
+    if (!sc) continue;
+    const bp = parts.filter((p) => p.battle_id === b.id && p.result);
+    for (const a of alliances) {
+      const mine = bp.filter((p) => p.alliance_id === a.id);
+      if (!mine.length) continue;
+      const result = mine.some((p) => p.result === "win") ? "win"
+        : mine.some((p) => p.result === "draw") ? "draw" : "loss";
+      const pts = result === "win" ? sc.points_win
+        : result === "draw" ? sc.points_draw : sc.points_loss;
+      phasePts[a.id][b.campaign_phase_id] += pts;
+      phasePts[a.id].total += pts;
+    }
+  }
+  content.append(el("h2", { class: "section-title" }, "Alliance points by phase"));
+  content.append(table(
+    ["Alliance", ...phases.map((p) => `Phase ${p.phase}`), "Total"],
+    aRows.map((a) => [
+      a.name,
+      ...phases.map((p) => phasePts[a.id]?.[p.id] ?? 0),
+      phasePts[a.id]?.total ?? 0,
+    ]),
+    "No alliances recorded."));
+  if (scoring.length) {
+    content.append(el("p", { class: "muted" },
+      `Points per battle (win/draw/loss): ${scoring.map((s) => `${s.battle_size} ${s.points_win}/${s.points_draw}/${s.points_loss}`).join(", ")}. An alliance scores once per battle, even when several of its members played; its result comes from its participants.`));
+  }
 
   content.append(el("h2", { class: "section-title" }, "Forces"));
   const showScars = state.campaign?.show_ooa_scars !== false;
