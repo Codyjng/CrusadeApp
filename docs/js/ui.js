@@ -66,14 +66,34 @@ export function closeModal() {
 
 // promise-based confirmation for destructive actions; every delete button
 // must route through this so the warning is consistent app-wide
-export function confirmDelete(message) {
+// Confirmation popup for destructive actions. opts.overlay renders it as a
+// second popup layered on top of the current one (used inside the battle
+// form, where openModal would wipe the unsaved form underneath).
+export function confirmDelete(message, opts = {}) {
   return new Promise((resolve) => {
-    openModal("Confirm deletion", el("div", {},
+    let finish;
+    const box = el("div", {},
       el("p", {}, message),
       el("p", { class: "muted" }, "This is permanent and cannot be undone."),
       el("div", { class: "btn-row" },
-        el("button", { class: "btn", onclick: () => { closeModal(); resolve(false); } }, "Cancel"),
-        el("button", { class: "btn btn-danger", onclick: () => { closeModal(); resolve(true); } }, "Delete"))));
+        el("button", { class: "btn", onclick: () => finish(false) }, "Cancel"),
+        el("button", { class: "btn btn-danger", onclick: () => finish(true) }, "Delete")));
+    if (opts.overlay) {
+      const overlay = el("div", {
+        class: "overlay-backdrop",
+        onclick: (e) => { if (e.target === overlay) finish(false); },
+      },
+        el("div", { class: "modal-box" },
+          el("div", { class: "modal-head" },
+            el("h2", {}, "Confirm deletion"),
+            el("button", { class: "icon-btn", "aria-label": "Close", onclick: () => finish(false) }, "✕")),
+          el("div", { class: "modal-body" }, box)));
+      document.body.append(overlay);
+      finish = (ok) => { overlay.remove(); resolve(ok); };
+    } else {
+      openModal("Confirm deletion", box);
+      finish = (ok) => { closeModal(); resolve(ok); };
+    }
   });
 }
 

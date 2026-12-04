@@ -3,7 +3,7 @@
 // Participants are grouped into collapsible team sections (one per alliance
 // seat) and blessings are assigned at the team level (battle_team_blessings).
 import { db } from "../db.js";
-import { el, openModal, closeModal, toast, fmtDate } from "../ui.js";
+import { el, openModal, closeModal, toast, confirmDelete, fmtDate } from "../ui.js";
 import { state } from "../app.js";
 
 const TRASH_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>';
@@ -422,6 +422,9 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
     err,
     el("div", { class: "btn-row" },
       el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      battleId && (isLeaderMode || battle?.created_by === state.me.id)
+        ? el("button", { class: "btn btn-danger", onclick: deleteBattle }, "Delete")
+        : null,
       el("button", { class: "btn btn-primary", onclick: save }, battleId ? "Save battle" : "Create battle")));
 
   // seed rows
@@ -538,6 +541,37 @@ export async function openBattleModal({ mode = "player", battleId = null } = {})
       }
       closeModal();
       toast(battleId ? "Battle saved" : "Battle created", "ok");
+      document.dispatchEvent(new CustomEvent("data-changed"));
+      rerender();
+    } catch (e) { err.textContent = e.message; err.hidden = false; }
+  }
+
+  // delete this battle: refund every requisition spend back to its force,
+  // drop the unit_requisitions links the spends created, then remove the
+  // battle row (participants, agendas, blessings and battle logs cascade)
+  async function deleteBattle() {
+    const ok = await confirmDelete(
+      `Delete "${name.value.trim() || "this battle"}"? Its participants, agendas, blessings and requisition spends are removed, and spent requisition points are refunded.`,
+      { overlay: true });
+    if (!ok) return;
+    err.hidden = true;
+    try {
+      const spends = await db.select("requisition_spends", { eq: { battle_id: battleId } });
+      const refunds = {};
+      for (const s of spends)
+        if (s.force_id && s.amount) refunds[s.force_id] = (refunds[s.force_id] ?? 0) + s.amount;
+      for (const s of spends) {
+        if (s.unit_id && s.requisition_id) {
+          try { await db.remove("unit_requisitions", { unit_id: s.unit_id, requisition_id: s.requisition_id }); } catch { /* link already gone */ }
+        }
+      }
+      for (const [fid, amt] of Object.entries(refunds)) {
+        const f = (await db.select("forces", { eq: { id: fid } }))[0];
+        if (f) await db.update("forces", { requisition_points: (f.requisition_points ?? 0) + amt }, { id: fid });
+      }
+      await db.remove("battles", { id: battleId });
+      closeModal();
+      toast("Battle deleted", "ok");
       document.dispatchEvent(new CustomEvent("data-changed"));
       rerender();
     } catch (e) { err.textContent = e.message; err.hidden = false; }
