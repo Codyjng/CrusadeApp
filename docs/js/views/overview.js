@@ -36,9 +36,12 @@ export async function render(content) {
     }, label)));
   const pane = el("div", { class: "overview-pane" });
   const camp = state.campaign ?? {};
-  const rulesLinks = camp.rules_url
-    ? el("div", { class: "rules-links" },
-        el("p", { class: "muted" },
+  const rulesLinks = el("div", { class: "rules-links" },
+    el("p", { class: "muted" }, "Core Crusade Rules: ",
+      el("a", { href: "https://wahapedia.ru/wh40k10ed/the-rules/crusade-rules/", target: "_blank", rel: "noopener" },
+        "https://wahapedia.ru/wh40k10ed/the-rules/crusade-rules/")),
+    camp.rules_url
+      ? el("p", { class: "muted" },
           `${camp.rules_label ?? "Crusade Campaign Rules"}: `,
           el("a", { href: camp.rules_url, target: "_blank", rel: "noopener" }, camp.rules_url),
           state.isLeader
@@ -46,10 +49,9 @@ export async function render(content) {
                 class: "btn btn-sm btn-ghost rules-edit", type: "button",
                 onclick: () => openRulesModal(),
               }, "Edit")
-            : null))
-    : null;
-  content.append(el("h1", { class: "page-title" }, "Crusade Overview"),
-    ...(rulesLinks ? [rulesLinks] : []), bar, pane);
+            : null)
+      : null);
+  content.append(el("h1", { class: "page-title" }, "Crusade Overview"), rulesLinks, bar, pane);
 
   if (tab === "story") await story.render(pane);
   else if (tab === "standings") await standings.render(pane);
