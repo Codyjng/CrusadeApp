@@ -95,14 +95,18 @@ export async function render(content) {
 
   // bulk action bar: hidden until at least one battle is checked
   const bulkCount = el("span", { class: "bulk-count" });
+  const bulkDeleteBtn = el("button", { class: "btn btn-danger", onclick: bulkDelete }, "Delete");
   const bulkBar = el("div", { class: "bulk-bar", hidden: true },
     bulkCount,
     el("button", { class: "btn", onclick: bulkDuplicate }, "Duplicate"),
-    el("button", { class: "btn btn-danger", onclick: bulkDelete }, "Delete"),
+    bulkDeleteBtn,
     el("button", { class: "btn", onclick: () => { selected.clear(); updateBar(); } }, "Clear"));
   const updateBar = () => {
     bulkCount.textContent = `${selected.size} selected`;
     bulkBar.hidden = selected.size === 0;
+    // deleting is leader-only, or the battle's own creator (same rule as the edit popup)
+    bulkDeleteBtn.hidden = selected.size === 0 || !(state.isLeader
+      || [...selected].every((id) => battles.find((b) => b.id === id)?.created_by === state.me.id));
   };
   onSelectionChange = updateBar;
   content.append(bulkBar);
