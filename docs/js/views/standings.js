@@ -80,7 +80,7 @@ export async function render(content) {
 
   // ---- alliance table ----
   const aStats = Object.fromEntries(alliances.map((a) => [a.id,
-    { name: a.name, phaseWins: 0, played: 0, won: 0, drawn: 0, lost: 0, vp: 0 }]));
+    { id: a.id, name: a.name, phaseWins: 0, played: 0, won: 0, drawn: 0, lost: 0, vp: 0 }]));
   for (const p of phases) {
     if (p.winning_alliance_id && aStats[p.winning_alliance_id]) aStats[p.winning_alliance_id].phaseWins++;
   }
