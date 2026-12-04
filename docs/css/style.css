@@ -1325,3 +1325,4 @@ button.necron-check:hover { border-color: var(--moss); }
 .rules-links { margin: -4px 0 12px; }
 .rules-links p { margin: 2px 0; }
 .rules-links a { color: var(--brass-bright); overflow-wrap: anywhere; }
+.scoring-content p { margin: 6px 0; }.rules-edit { margin-left: 10px; vertical-align: middle; }

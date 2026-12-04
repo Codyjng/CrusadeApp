@@ -35,14 +35,21 @@ export async function render(content) {
       onclick: () => setTab(key),
     }, label)));
   const pane = el("div", { class: "overview-pane" });
-  const rulesLinks = el("div", { class: "rules-links" },
-    el("p", { class: "muted" }, "Core Crusade Rules: ",
-      el("a", { href: "https://wahapedia.ru/wh40k10ed/the-rules/crusade-rules/", target: "_blank", rel: "noopener" },
-        "https://wahapedia.ru/wh40k10ed/the-rules/crusade-rules/")),
-    el("p", { class: "muted" }, "Tyrannic War Rules: ",
-      el("a", { href: "https://wahapedia.ru/wh40k10ed/the-rules/tyrannic-war/#Tyrannic-War-Campaign", target: "_blank", rel: "noopener" },
-        "https://wahapedia.ru/wh40k10ed/the-rules/tyrannic-war/#Tyrannic-War-Campaign")));
-  content.append(el("h1", { class: "page-title" }, "Crusade Overview"), rulesLinks, bar, pane);
+  const camp = state.campaign ?? {};
+  const rulesLinks = camp.rules_url
+    ? el("div", { class: "rules-links" },
+        el("p", { class: "muted" },
+          `${camp.rules_label ?? "Crusade Campaign Rules"}: `,
+          el("a", { href: camp.rules_url, target: "_blank", rel: "noopener" }, camp.rules_url),
+          state.isLeader
+            ? el("button", {
+                class: "btn btn-sm btn-ghost rules-edit", type: "button",
+                onclick: () => openRulesModal(),
+              }, "Edit")
+            : null))
+    : null;
+  content.append(el("h1", { class: "page-title" }, "Crusade Overview"),
+    ...(rulesLinks ? [rulesLinks] : []), bar, pane);
 
   if (tab === "story") await story.render(pane);
   else if (tab === "standings") await standings.render(pane);
@@ -253,12 +260,85 @@ function openRequisitionModal(req) {
 }
 
 // ------------------------------------------------------- crusade mechanics
+function openRulesModal() {
+  const camp = state.campaign ?? {};
+  const label = el("input", { class: "input", value: camp.rules_label ?? "Crusade Campaign Rules" });
+  const url = el("input", { class: "input", value: camp.rules_url ?? "", placeholder: "https://..." });
+  const err = el("p", { class: "form-error", hidden: true });
+  const save = async () => {
+    err.hidden = true;
+    const row = {
+      rules_label: label.value.trim() || "Crusade Campaign Rules",
+      rules_url: url.value.trim() || null,
+    };
+    try {
+      await db.update("campaigns", row, { id: state.campaignId });
+      state.campaign = { ...state.campaign, ...row };
+      const i = state.campaigns.findIndex((c) => c.id === state.campaignId);
+      if (i >= 0) state.campaigns[i] = { ...state.campaigns[i], ...row };
+      closeModal();
+      toast("Rules link saved", "ok");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    } catch (e) { err.textContent = e.message ?? "Could not save"; err.hidden = false; }
+  };
+  openModal("Campaign rules link", el("div", {},
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "Label"), label),
+    el("label", { class: "field" }, el("span", { class: "field-label" }, "URL (leave empty to hide the link)"), url),
+    err,
+    el("div", { class: "btn-row" },
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", { class: "btn btn-primary", onclick: save }, "Save"))));
+}
+
+function openScoringModal() {
+  const ta = el("textarea", { class: "input", rows: 12 });
+  ta.value = state.campaign?.scoring_content ?? "";
+  const err = el("p", { class: "form-error", hidden: true });
+  const save = async () => {
+    err.hidden = true;
+    const row = { scoring_content: ta.value.trim() || null };
+    try {
+      await db.update("campaigns", row, { id: state.campaignId });
+      state.campaign = { ...state.campaign, ...row };
+      const i = state.campaigns.findIndex((c) => c.id === state.campaignId);
+      if (i >= 0) state.campaigns[i] = { ...state.campaigns[i], ...row };
+      closeModal();
+      toast("Scoring notes saved", "ok");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    } catch (e) { err.textContent = e.message ?? "Could not save"; err.hidden = false; }
+  };
+  openModal("Scoring notes", el("div", {},
+    el("p", { class: "muted" }, "Separate paragraphs with a blank line."),
+    ta, err,
+    el("div", { class: "btn-row" },
+      el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
+      el("button", { class: "btn btn-primary", onclick: save }, "Save"))));
+}
+
 async function mechanicsTab(pane) {
   const type = state.campaign?.scoring_type ?? "standard";
   const rows = await db.select("resource_rows", {
     eq: { crusade_type: type, tab: "mechanics" }, order: "name",
   });
   const typeName = ({ standard: "Standard", tyrannic_war: "Tyrannic War", pariah_nexus: "Pariah Nexus" }[type] ?? type);
+
+  // Scoring notes saved on the campaign itself (leader-editable)
+  const paras = (state.campaign?.scoring_content ?? "")
+    .split(/\n\s*\n/).map((s) => s.trim()).filter(Boolean);
+  pane.append(el("section", { class: "manage-block" },
+    el("div", { class: "manage-head" },
+      el("h2", { class: "section-title" }, "Scoring"),
+      state.isLeader
+        ? el("button", {
+            class: "btn btn-sm btn-ghost", onclick: () => openScoringModal(),
+          }, "Edit")
+        : null),
+    paras.length
+      ? el("div", { class: "scoring-content" }, ...paras.map((p) => el("p", {}, p)))
+      : el("p", { class: "muted" },
+          state.isLeader
+            ? "No scoring notes yet."
+            : "The crusade leader hasn't added scoring notes yet.")));
 
   pane.append(el("section", { class: "manage-block" },
     el("h2", { class: "section-title" }, `${typeName} mechanics`)));
