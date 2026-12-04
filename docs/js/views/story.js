@@ -223,12 +223,18 @@ function openSectionModal(section, sections) {
   async function save() {
     err.hidden = true;
     if (!title.value.trim()) { err.textContent = "Title is required."; err.hidden = false; return; }
+    // strip the editor-only width-target class so it never lands in the saved HTML
+    const saveHtml = () => {
+      const clone = editor.cloneNode(true);
+      for (const img of clone.querySelectorAll("img")) img.classList.remove("is-width-target");
+      return clone.innerHTML;
+    };
     const row = {
       title: title.value.trim(),
       section_order: +order.value || 1,
       revealed: revealed.checked,
       reveal_after_phase: revealed.checked ? null : (revealAfter.value ? +revealAfter.value : null),
-      content_html: editor.innerHTML,
+      content_html: saveHtml(),
     };
     try {
       if (cover.files?.[0]) {
