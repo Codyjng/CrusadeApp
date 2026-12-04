@@ -84,13 +84,31 @@ export async function render(content) {
   for (const p of phases) {
     if (p.winning_alliance_id && aStats[p.winning_alliance_id]) aStats[p.winning_alliance_id].phaseWins++;
   }
+  // a battle counts once per alliance: the alliance's result is its best
+  // outcome in that battle (win if any member won, else draw, else loss)
+  const battleAlliance = {};
+  for (const p of parts) {
+    const a = allianceOf(p);
+    if (!a || !p.result) continue;
+    const key = `${p.battle_id}:${a}`;
+    const cur = battleAlliance[key];
+    if (!cur
+      || (p.result === "win" && cur !== "win")
+      || (p.result === "draw" && cur === "loss")) {
+      battleAlliance[key] = p.result;
+    }
+  }
+  for (const key of Object.keys(battleAlliance)) {
+    const s = aStats[key.split(":")[1]];
+    if (!s) continue;
+    s.played++;
+    if (battleAlliance[key] === "win") s.won++;
+    else if (battleAlliance[key] === "loss") s.lost++;
+    else s.drawn++;
+  }
   for (const p of parts) {
     const s = aStats[allianceOf(p)];
     if (!s) continue;
-    if (p.result) s.played++;
-    if (p.result === "win") s.won++;
-    else if (p.result === "loss") s.lost++;
-    else if (p.result === "draw") s.drawn++;
     if (p.score_points != null) s.vp += p.score_points;
   }
   for (const a of alliances) if (aStats[a.id]) aStats[a.id].strategic = strategic[a.id] ?? 0;
