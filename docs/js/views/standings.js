@@ -28,6 +28,54 @@ export async function render(content) {
   const forceById = Object.fromEntries(forces.map((f) => [f.id, f]));
   const allianceName = (id) => alliances.find((a) => a.id === id)?.name ?? "—";
 
+  // ---- campaign points by phase: an alliance scores once per battle, even
+  // when several of its members played. Result per battle: win if any member
+  // won, else draw if any member drew, else loss.
+  const scoringBySize = Object.fromEntries(scoring.map((s) => [s.battle_size, s]));
+  const fallbackScoring = scoringBySize["Incursion"] ?? null;
+  const phasePts = Object.fromEntries(alliances.map((a) => [a.id,
+    { ...Object.fromEntries(phases.map((p) => [p.id, 0])), total: 0 }]));
+  const phaseBattleWins = Object.fromEntries(alliances.map((a) => [a.id,
+    Object.fromEntries(phases.map((p) => [p.id, 0]))]));
+  for (const b of battles) {
+    const sc = scoringBySize[b.table_size] ?? fallbackScoring;
+    if (!sc) continue;
+    const bp = parts.filter((p) => p.battle_id === b.id && p.result);
+    for (const a of alliances) {
+      const mine = bp.filter((p) => p.alliance_id === a.id);
+      if (!mine.length) continue;
+      const result = mine.some((p) => p.result === "win") ? "win"
+        : mine.some((p) => p.result === "draw") ? "draw" : "loss";
+      const pts = result === "win" ? sc.points_win
+        : result === "draw" ? sc.points_draw : sc.points_loss;
+      phasePts[a.id][b.campaign_phase_id] += pts;
+      phasePts[a.id].total += pts;
+      if (result === "win") phaseBattleWins[a.id][b.campaign_phase_id] += 1;
+    }
+  }
+
+  // ---- phase victors and strategic points (Tyrannic War rules): the victor
+  // of a phase is the alliance with the most Campaign points; tied on points,
+  // the one that won the most battles in the phase; still tied, no victor.
+  // The victor gains Strategic points equal to the phase number.
+  const phaseVictor = {};
+  for (const p of phases) {
+    if (!battles.some((b) => b.campaign_phase_id === p.id)) continue;
+    const totals = alliances.map((a) => [a.id, phasePts[a.id]?.[p.id] ?? 0]);
+    const max = Math.max(...totals.map(([, v]) => v));
+    let tied = totals.filter(([, v]) => v === max).map(([id]) => id);
+    if (tied.length > 1) {
+      const bestWins = Math.max(...tied.map((id) => phaseBattleWins[id]?.[p.id] ?? 0));
+      tied = tied.filter((id) => (phaseBattleWins[id]?.[p.id] ?? 0) === bestWins);
+    }
+    if (tied.length === 1) phaseVictor[p.id] = tied[0];
+  }
+  const strategic = Object.fromEntries(alliances.map((a) => [a.id, 0]));
+  for (const p of phases) {
+    const v = phaseVictor[p.id];
+    if (v != null) strategic[v] += p.phase;
+  }
+
   // ---- alliance table ----
   const aStats = Object.fromEntries(alliances.map((a) => [a.id,
     { name: a.name, phaseWins: 0, played: 0, won: 0, drawn: 0, lost: 0, vp: 0 }]));
@@ -43,8 +91,9 @@ export async function render(content) {
     else if (p.result === "draw") s.drawn++;
     if (p.score_points != null) s.vp += p.score_points;
   }
+  for (const a of alliances) if (aStats[a.id]) aStats[a.id].strategic = strategic[a.id] ?? 0;
   const aRows = Object.values(aStats).sort(
-    (a, b) => b.phaseWins - a.phaseWins || b.won - a.won || b.vp - a.vp);
+    (a, b) => b.strategic - a.strategic || b.phaseWins - a.phaseWins || b.won - a.won || b.vp - a.vp);
 
   // ---- force table ----
   const fStats = forces.map((f) => {
@@ -81,40 +130,20 @@ export async function render(content) {
 
   content.append(el("h2", { class: "section-title" }, "Alliances"));
   content.append(table(
-    ["Alliance", "Phases won", "Battles", "W", "D", "L", "Victory points"],
+    ["Alliance", "Strategic pts", "Phases won", "Battles", "W", "D", "L", "Victory points"],
     aRows.map((a) => [
-      a.name, a.phaseWins, a.played, a.won, a.drawn, a.lost, a.vp,
+      a.name, a.strategic ?? 0, a.phaseWins, a.played, a.won, a.drawn, a.lost, a.vp,
     ]),
     "No alliances recorded."));
 
-  // ---- alliance points by phase: an alliance scores once per battle, even
-  // when several of its members played. Result per battle: win if any member
-  // won, else draw if any member drew, else loss.
-  const scoringBySize = Object.fromEntries(scoring.map((s) => [s.battle_size, s]));
-  const fallbackScoring = scoringBySize["Incursion"] ?? null;
-  const phasePts = Object.fromEntries(alliances.map((a) => [a.id,
-    { ...Object.fromEntries(phases.map((p) => [p.id, 0])), total: 0 }]));
-  for (const b of battles) {
-    const sc = scoringBySize[b.table_size] ?? fallbackScoring;
-    if (!sc) continue;
-    const bp = parts.filter((p) => p.battle_id === b.id && p.result);
-    for (const a of alliances) {
-      const mine = bp.filter((p) => p.alliance_id === a.id);
-      if (!mine.length) continue;
-      const result = mine.some((p) => p.result === "win") ? "win"
-        : mine.some((p) => p.result === "draw") ? "draw" : "loss";
-      const pts = result === "win" ? sc.points_win
-        : result === "draw" ? sc.points_draw : sc.points_loss;
-      phasePts[a.id][b.campaign_phase_id] += pts;
-      phasePts[a.id].total += pts;
-    }
-  }
   content.append(el("h2", { class: "section-title" }, "Alliance points by phase"));
   content.append(table(
     ["Alliance", ...phases.map((p) => `Phase ${p.phase}`), "Total"],
     aRows.map((a) => [
       a.name,
-      ...phases.map((p) => phasePts[a.id]?.[p.id] ?? 0),
+      ...phases.map((p) => phaseVictor[p.id] === a.id
+        ? el("span", { class: "phase-victor" }, `${phasePts[a.id]?.[p.id] ?? 0} ★`)
+        : phasePts[a.id]?.[p.id] ?? 0),
       phasePts[a.id]?.total ?? 0,
     ]),
     "No alliances recorded."));
@@ -122,6 +151,8 @@ export async function render(content) {
     content.append(el("p", { class: "muted" },
       `Points per battle (win/draw/loss): ${scoring.map((s) => `${s.battle_size} ${s.points_win}/${s.points_draw}/${s.points_loss}`).join(", ")}. An alliance scores once per battle, even when several of its members played; its result comes from its participants.`));
   }
+  content.append(el("p", { class: "muted" },
+    "★ marks the victor of each phase: the alliance with the most Campaign points, or, when tied, the one that won the most battles in that phase (still tied means no victor). The victor gains Strategic points equal to the phase number (1/2/3), and the alliance with the most Strategic points at the end of the campaign wins."));
 
   content.append(el("h2", { class: "section-title" }, "Forces"));
   const showScars = state.campaign?.show_ooa_scars !== false;

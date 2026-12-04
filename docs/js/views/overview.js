@@ -35,7 +35,14 @@ export async function render(content) {
       onclick: () => setTab(key),
     }, label)));
   const pane = el("div", { class: "overview-pane" });
-  content.append(el("h1", { class: "page-title" }, "Crusade Overview"), bar, pane);
+  const rulesLinks = el("div", { class: "rules-links" },
+    el("p", { class: "muted" }, "Core Crusade Rules: ",
+      el("a", { href: "https://wahapedia.ru/wh40k10ed/the-rules/crusade-rules/", target: "_blank", rel: "noopener" },
+        "https://wahapedia.ru/wh40k10ed/the-rules/crusade-rules/")),
+    el("p", { class: "muted" }, "Tyrannic War Rules: ",
+      el("a", { href: "https://wahapedia.ru/wh40k10ed/the-rules/tyrannic-war/#Tyrannic-War-Campaign", target: "_blank", rel: "noopener" },
+        "https://wahapedia.ru/wh40k10ed/the-rules/tyrannic-war/#Tyrannic-War-Campaign")));
+  content.append(el("h1", { class: "page-title" }, "Crusade Overview"), rulesLinks, bar, pane);
 
   if (tab === "story") await story.render(pane);
   else if (tab === "standings") await standings.render(pane);
