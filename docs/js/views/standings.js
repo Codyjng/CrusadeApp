@@ -27,6 +27,8 @@ export async function render(content) {
   const playerById = Object.fromEntries(players.map((p) => [p.id, p]));
   const forceById = Object.fromEntries(forces.map((f) => [f.id, f]));
   const allianceName = (id) => alliances.find((a) => a.id === id)?.name ?? "—";
+  const memberByPlayer = Object.fromEntries(members.map((m) => [m.player_id, m]));
+  const allianceOf = (p) => memberByPlayer[p.player_id]?.alliance_id ?? null;
 
   // ---- campaign points by phase: an alliance scores once per battle, even
   // when several of its members played. Result per battle: win if any member
@@ -42,7 +44,7 @@ export async function render(content) {
     if (!sc) continue;
     const bp = parts.filter((p) => p.battle_id === b.id && p.result);
     for (const a of alliances) {
-      const mine = bp.filter((p) => p.alliance_id === a.id);
+      const mine = bp.filter((p) => allianceOf(p) === a.id);
       if (!mine.length) continue;
       const result = mine.some((p) => p.result === "win") ? "win"
         : mine.some((p) => p.result === "draw") ? "draw" : "loss";
@@ -83,7 +85,7 @@ export async function render(content) {
     if (p.winning_alliance_id && aStats[p.winning_alliance_id]) aStats[p.winning_alliance_id].phaseWins++;
   }
   for (const p of parts) {
-    const s = aStats[p.alliance_id];
+    const s = aStats[allianceOf(p)];
     if (!s) continue;
     if (p.result) s.played++;
     if (p.result === "win") s.won++;
