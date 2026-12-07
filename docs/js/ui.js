@@ -200,7 +200,7 @@ export function searchSelect({ placeholder, options, onPick, info, inputClass = 
         ...(info ? [el("button", {
           class: "chip-info", type: "button", "aria-label": `Details for ${o.label}`,
           onclick: () => info(o.value),
-        }, "i")] : [])));
+        }, "info")] : [])));
     if (!matches.length) list.append(el("span", { class: "search-select-empty muted" }, "No matches"));
     list.hidden = false;
   };
