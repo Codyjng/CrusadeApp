@@ -285,6 +285,8 @@ body.modal-open { overflow: hidden; }
 }
 td .tag { margin-left: 5px; }
 .tag-queued { border-color: var(--brass-dim); color: var(--brass-bright); }
+.tag-drawn { border-color: var(--muted); color: var(--muted); }
+.tag-lost { border-color: var(--rust, var(--muted)); color: var(--rust, var(--muted)); }
 .tag-honor { border-color: #4c5c3e; color: var(--moss); }
 .tag-scar { border-color: #5c3a2e; color: var(--rust); }
 .tag-ooa { border-color: #5c3a2e; color: var(--rust); }
