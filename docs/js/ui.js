@@ -197,7 +197,7 @@ export function searchSelect({ placeholder, options, onPick, info, inputClass = 
     for (const o of matches.slice(0, 50))
       list.append(el("div", { class: "search-select-row" },
         el("button", { class: "search-select-option", type: "button", onclick: () => pick(o) }, o.label),
-        ...(info ? [el("button", {
+        ...(info && o.hasInfo !== false ? [el("button", {
           class: "chip-info", type: "button", "aria-label": `Details for ${o.label}`,
           onclick: () => info(o.value),
         }, "info")] : [])));

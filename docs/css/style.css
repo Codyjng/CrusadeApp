@@ -1371,3 +1371,6 @@ button.necron-check:hover { border-color: var(--moss); }
 .search-select-option:hover { background: var(--iron-3); color: var(--bone); }
 .search-select-row .chip-info { padding: 0 10px 0 0; }
 .search-select-empty { padding: 7px 10px; font-size: 13px; }
+
+.chip.clickable { cursor: pointer; }
+.chip.clickable:hover { border-color: var(--brass); }

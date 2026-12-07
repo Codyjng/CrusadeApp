@@ -83,26 +83,32 @@ export async function openUnitModal({ unit = null, force = null, readOnly = fals
 
   // catalogs with add/remove; addFilter limits what the picker offers
   // (existing chips stay visible even if they no longer pass the filter)
-  const chipList = (catalog, links, key, table, limit, warnText, onChange, addFilter, showInfo) => {
+  const chipList = (catalog, links, key, table, limit, warnText, onChange, addFilter) => {
     const keep = addFilter ?? (() => true);
     const wrap = el("div", { class: "chip-list" });
     const count = () => links.filter((l) => !l._removed).length;
     const warn = el("p", { class: "rule-warn", hidden: count() > limit }, warnText);
+    // details popup shared by the picker rows and the chips themselves
+    const infoPopup = (item) => {
+      if (!item) return;
+      overlayModal(item.name, el("div", { class: "agenda-info" },
+        ...(item.cost != null ? [el("p", {}, `Cost: ${item.cost} RP`)] : []),
+        ...(item.description ? [el("p", {}, item.description)] : []),
+        ...(item.effect ? [el("p", {}, item.effect)] : []),
+        ...(item.description || item.effect || item.cost != null ? [] : [el("p", { class: "muted" }, "No description recorded.")])));
+    };
     const redraw = () => {
       wrap.innerHTML = "";
       for (const l of links) {
         if (l._removed) continue;
         const item = catalog.find((c) => c.id === l[key]);
-        wrap.append(el("span", { class: "chip" },
+        const hasInfo = !!(item && (item.description || item.effect || item.cost != null));
+        wrap.append(el("span", { class: `chip${hasInfo ? " clickable" : ""}`,
+          ...(hasInfo ? { role: "button", "aria-label": `Details for ${item.name}`, onclick: () => infoPopup(item) } : {}) },
           item?.name ?? "?",
-          ...(showInfo && item?.description ? [el("button", {
-            class: "chip-info", type: "button", "aria-label": "Details",
-            onclick: () => overlayModal(item.name, el("div", { class: "agenda-info" },
-              el("p", {}, item.description))),
-          }, "i")] : []),
           ...(readOnly ? [] : [el("button", {
             class: "chip-x", type: "button", "aria-label": "Remove",
-            onclick: () => { l._removed = true; redraw(); onChange?.(); },
+            onclick: (e) => { e.stopPropagation(); l._removed = true; redraw(); onChange?.(); },
           }, "×")])));
       }
       if (!count()) wrap.append(el("span", { class: "muted" }, "None yet"));
@@ -118,16 +124,12 @@ export async function openUnitModal({ unit = null, force = null, readOnly = fals
     };
     const addSel = searchSelect({
       placeholder: `Add ${kindLabel}…`,
-      options: catalog.filter(keep).map((c) => ({ value: c.id, label: c.name })),
+      options: catalog.filter(keep).map((c) => ({
+        value: c.id, label: c.name,
+        hasInfo: !!(c.description || c.effect || c.cost != null),
+      })),
       onPick: add,
-      // details on each row before adding (requisition picker only, via showInfo)
-      info: showInfo ? (id) => {
-        const item = catalog.find((c) => c.id === id);
-        if (!item) return;
-        overlayModal(item.name, el("div", { class: "agenda-info" },
-          ...(item.cost != null ? [el("p", {}, `Cost: ${item.cost} RP`)] : []),
-          ...(item.description ? [el("p", {}, item.description)] : [])));
-      } : null,
+      info: (id) => infoPopup(catalog.find((c) => c.id === id)),
     });
     redraw();
     return { node: el("div", {}, wrap, ...(readOnly ? [] : [el("div", { class: "chip-add" }, addSel)]), warn), links, key, table };
@@ -147,7 +149,7 @@ export async function openUnitModal({ unit = null, force = null, readOnly = fals
         : (l._new ? -reqCost(l.requisition_id) : 0)), 0);
   const rpOut = el("span", { class: "rp-balance" }, `${force?.requisition_points ?? 0} RP`);
   const updateRp = () => { rpOut.textContent = `${(force?.requisition_points ?? 0) + reqDelta()} RP`; };
-  const reqCtl = chipList(reqs, [...myReqs], "requisition_id", "unit_requisitions", 99, "", updateRp, null, true);
+  const reqCtl = chipList(reqs, [...myReqs], "requisition_id", "unit_requisitions", 99, "", updateRp, null);
 
   // read-only crusade points: honor CP − scar CP (titanic units use the
   // titanic values; honors are +1, relics +2/+3, scars −1, all doubled if titanic)
