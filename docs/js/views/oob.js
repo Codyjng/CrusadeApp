@@ -288,7 +288,8 @@ export async function render(content) {
     return hCp + sCp;
   };
   const activeUnits = units.filter((u) => u.is_active !== false);
-  const supplyUsed = activeUnits.reduce((n, u) => n + (u.points ?? 0), 0);
+  const rosterPoints = units.reduce((n, u) => n + (u.points ?? 0), 0);
+  const activePoints = activeUnits.reduce((n, u) => n + (u.points ?? 0), 0);
   const crusadePoints = activeUnits.reduce((n, u) => n + unitCp(u), 0);
   // battles won / played come from this force's battle results, not a stored counter
   const battlesWon = myParts.filter((p) => p.result === "win").length;
@@ -302,7 +303,7 @@ export async function render(content) {
   const openSupplyEdit = () => {
     const input = el("input", { class: "input", type: "number", value: force.supply_limit ?? 1000 });
     openModal("Edit supply limit", el("div", {},
-      el("p", { class: "muted" }, `Supply used by active units: ${supplyUsed}.`),
+      el("p", { class: "muted" }, `Roster points (all units): ${rosterPoints}. Active units: ${activePoints}.`),
       el("label", { class: "field" },
         el("span", { class: "field-label" }, "Supply limit"),
         input),
@@ -320,7 +321,7 @@ export async function render(content) {
           },
         }, "Save"))));
   };
-  const supplyCard = statCard(`${supplyUsed} / ${force.supply_limit ?? 0}`, "Supply used / limit");
+  const supplyCard = statCard(`${rosterPoints} / ${force.supply_limit ?? 0}`, "Supply used / limit");
   supplyCard.append(el("button", {
     class: "icon-btn stat-pencil", type: "button", "aria-label": "Edit supply limit",
     onclick: (e) => { e.stopPropagation(); openSupplyEdit(); },
@@ -390,6 +391,7 @@ export async function render(content) {
 
   content.append(el("div", { class: "stat-cards" },
     supplyCard,
+    statCard(${activePoints}, "Active points"),
     rpCard,
     statCard(`${crusadePoints}`, "Crusade points"),
     statCard(`${battlesWon} / ${battlesPlayed}`, "Battles won / played")));
