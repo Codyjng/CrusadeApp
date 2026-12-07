@@ -743,7 +743,7 @@ export function rankFor(xp) {
 export function rankName(xp) {
   if (xp >= 40) return "Legendary";
   if (xp >= 30) return "Heroic";
-  if (xp >= 16) return "Veteran";
+  if (xp >= 16) return "Battle-hardened";
   if (xp >= 6) return "Blooded";
   return "Battle Ready";
 }

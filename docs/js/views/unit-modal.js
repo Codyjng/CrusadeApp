@@ -75,7 +75,7 @@ export async function openUnitModal({ unit = null, force = null, readOnly = fals
     el("span", { class: "help-tip", tabindex: "0", "aria-label": "Rank thresholds" }, "?",
       el("span", { class: "help-tip-text" },
         el("strong", {}, "Ranks by XP"),
-        ...[["Battle Ready", "0"], ["Blooded", "6"], ["Veteran", "16"], ["Heroic", "30"], ["Legendary", "40"]]
+        ...[["Battle Ready", "0"], ["Blooded", "6"], ["Battle-hardened", "16"], ["Heroic", "30"], ["Legendary", "40"]]
           .map(([name, xp]) => el("span", { class: "help-tip-row" },
             el("span", {}, name), el("span", { class: "help-tip-xp" }, xp))))));
 
