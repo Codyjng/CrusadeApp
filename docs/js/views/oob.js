@@ -391,7 +391,7 @@ export async function render(content) {
 
   content.append(el("div", { class: "stat-cards" },
     supplyCard,
-    statCard(${activePoints}, "Active points"),
+    statCard(`${activePoints}`, "Active points"),
     rpCard,
     statCard(`${crusadePoints}`, "Crusade points"),
     statCard(`${battlesWon} / ${battlesPlayed}`, "Battles won / played")));
