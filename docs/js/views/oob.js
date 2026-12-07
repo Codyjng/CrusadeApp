@@ -709,10 +709,16 @@ export async function render(content) {
     else {
       grid.append(el("div", { class: "unit-role-head" },
         el("h3", { class: "unit-role" }, "Units"), headActions));
+      const vetReqIds = new Set(requisitions
+        .filter((r) => (r.name ?? "").toUpperCase().includes("TYRANNIC WAR VETERAN"))
+        .map((r) => r.id));
+      const vetUnitIds = new Set(rpLinks
+        .filter((l) => vetReqIds.has(l.requisition_id))
+        .map((l) => l.unit_id));
       grid.append(unitView === "list"
         ? unitList(shown, honorLinks, scarLinks, honorById, scarById)
         : el("div", { class: "unit-cards" },
-            ...shown.map((u) => unitCard(u, honorLinks, scarLinks, honorById, scarById))));
+            ...shown.map((u) => unitCard(u, honorLinks, scarLinks, honorById, scarById, vetUnitIds))));
     }
   };
   if (units.length) {
@@ -753,7 +759,7 @@ async function setActive(u, checked, checkbox) {
   }
 }
 
-function unitCard(u, honorLinks, scarLinks, honorById, scarById) {
+function unitCard(u, honorLinks, scarLinks, honorById, scarById, vetUnitIds) {
   const hCount = honorLinks.filter((l) => l.unit_id === u.id).length;
   const sCount = scarLinks.filter((l) => l.unit_id === u.id).length;
   const cp = honorLinks.filter((l) => l.unit_id === u.id)
@@ -785,6 +791,7 @@ function unitCard(u, honorLinks, scarLinks, honorById, scarById) {
       hCount ? el("span", { class: "tag tag-honor" }, `${hCount} honor${hCount > 1 ? "s" : ""}`) : null,
       showScars && sCount ? el("span", { class: "tag tag-scar" }, `${sCount} scar${sCount > 1 ? "s" : ""}`) : null,
       (u.units_destroyed_total ?? 0) > 0 ? el("span", { class: "tag tag-honor" }, `${u.units_destroyed_total} kill${u.units_destroyed_total > 1 ? "s" : ""}`) : null,
+      vetUnitIds?.has(u.id) ? el("span", { class: "tag tag-honor" }, "Tyrannic war veteran") : null,
       showScars && ooa > 0 ? el("span", { class: "tag tag-ooa" }, `${ooa}× out of action`) : null,
       u.is_destroyed ? el("span", { class: "tag tag-dead" }, "Destroyed") : null));
 }

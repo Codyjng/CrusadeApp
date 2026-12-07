@@ -21,12 +21,20 @@ export async function render(content) {
     db.select("battle_honors"),
     db.select("battle_scars"),
   ]);
-  const [honorLinks, scarLinks] = await Promise.all([
+  const [honorLinks, scarLinks, rpLinks, requisitions] = await Promise.all([
     db.select("unit_battle_honors", { in: { unit_id: units.map((u) => u.id) } }),
     db.select("unit_battle_scars", { in: { unit_id: units.map((u) => u.id) } }),
+    db.select("unit_requisitions", { in: { unit_id: units.map((u) => u.id) } }),
+    db.select("requisitions"),
   ]);
   const honorById = Object.fromEntries(honors.map((h) => [h.id, h]));
   const scarById = Object.fromEntries(scars.map((s) => [s.id, s]));
+  const vetReqIds = new Set(requisitions
+    .filter((r) => (r.name ?? "").toUpperCase().includes("TYRANNIC WAR VETERAN"))
+    .map((r) => r.id));
+  const vetUnitIds = new Set(rpLinks
+    .filter((l) => vetReqIds.has(l.requisition_id))
+    .map((l) => l.unit_id));
   const forceById = Object.fromEntries(forces.map((f) => [f.id, f]));
   const factionName = (id) => factions.find((f) => f.id === id)?.name ?? "";
 
@@ -59,6 +67,7 @@ export async function render(content) {
         hCount ? el("span", { class: "tag tag-honor" }, `${hCount} honor${hCount > 1 ? "s" : ""}`) : null,
         showScars && sCount ? el("span", { class: "tag tag-scar" }, `${sCount} scar${sCount > 1 ? "s" : ""}`) : null,
         (u.units_destroyed_total ?? 0) > 0 ? el("span", { class: "tag tag-honor" }, `${u.units_destroyed_total} kill${u.units_destroyed_total > 1 ? "s" : ""}`) : null,
+        vetUnitIds.has(u.id) ? el("span", { class: "tag tag-honor" }, "Tyrannic war veteran") : null,
         showScars && ooa > 0 ? el("span", { class: "tag tag-ooa" }, `${ooa}× out of action`) : null,
         u.is_destroyed ? el("span", { class: "tag tag-dead" }, "Destroyed") : null));
   };
