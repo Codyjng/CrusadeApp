@@ -177,3 +177,46 @@ export function stepperControl({ label, value = 0, canEdit, onChange, showLabel 
     el("button", { class: "btn btn-sm", type: "button", "aria-label": `increase ${label}`, onclick: () => apply((+input.value || 0) + 1) }, "+"));
   return wrap;
 }
+
+// Searchable dropdown: a text input that filters `options` ({value, label})
+// as you type and lists the matches below it, in normal flow so a modal's
+// scrolling can't clip it. Focus or typing opens the list; clicking a match
+// or pressing Enter on the first one calls onPick(value). An optional
+// info(value) callback renders an "i" button on each row for details.
+export function searchSelect({ placeholder, options, onPick, info, inputClass = "input select-sm" }) {
+  const input = el("input", { class: inputClass, type: "text", placeholder, autocomplete: "off", "aria-label": placeholder });
+  const list = el("div", { class: "search-select-list", hidden: true });
+  const wrap = el("div", { class: "search-select" }, input, list);
+  let matches = [];
+  const close = () => { list.hidden = true; };
+  const pick = (o) => { close(); input.value = ""; onPick?.(o.value); };
+  const render = () => {
+    const q = input.value.trim().toLowerCase();
+    matches = options.filter((o) => !q || o.label.toLowerCase().includes(q));
+    list.innerHTML = "";
+    for (const o of matches.slice(0, 50))
+      list.append(el("div", { class: "search-select-row" },
+        el("button", { class: "search-select-option", type: "button", onclick: () => pick(o) }, o.label),
+        ...(info ? [el("button", {
+          class: "chip-info", type: "button", "aria-label": `Details for ${o.label}`,
+          onclick: () => info(o.value),
+        }, "i")] : [])));
+    if (!matches.length) list.append(el("span", { class: "search-select-empty muted" }, "No matches"));
+    list.hidden = false;
+  };
+  input.addEventListener("focus", render);
+  input.addEventListener("input", render);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (matches[0]) pick(matches[0]);
+    } else if (e.key === "Escape") { close(); input.blur(); }
+  });
+  // a click outside closes the list; the listener removes itself once the
+  // picker is gone from the DOM (modals are wiped with innerHTML)
+  document.addEventListener("pointerdown", function onDoc(e) {
+    if (!wrap.isConnected) document.removeEventListener("pointerdown", onDoc);
+    else if (!wrap.contains(e.target)) close();
+  });
+  return wrap;
+}

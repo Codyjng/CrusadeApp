@@ -1350,3 +1350,24 @@ button.necron-check:hover { border-color: var(--moss); }
 }
 .bulk-count { color: var(--muted); font-size: 13px; margin-right: auto; }
 .battle-list[hidden] { display: none; }
+
+/* ------------------------------------------------------- search select */
+.search-select .input { width: 240px; }
+.search-select-list {
+  margin-top: 4px;
+  max-height: 220px; overflow-y: auto;
+  background: var(--iron-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.search-select-row { display: flex; align-items: center; border-bottom: 1px solid var(--line-soft); }
+.search-select-row:last-child { border-bottom: none; }
+.search-select-option {
+  appearance: none; cursor: pointer; text-align: left; flex: 1;
+  background: none; border: none;
+  color: var(--bone-dim); font-size: 13.5px;
+  padding: 7px 10px;
+}
+.search-select-option:hover { background: var(--iron-3); color: var(--bone); }
+.search-select-row .chip-info { padding: 0 10px 0 0; }
+.search-select-empty { padding: 7px 10px; font-size: 13px; }

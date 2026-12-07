@@ -1,7 +1,7 @@
 // Unit create/edit with crusade rules enforced: XP cap, honor and
 // scar limits, out-of-action tracking.
 import { db } from "../db.js";
-import { el, openModal, closeModal, toast, confirmDelete } from "../ui.js";
+import { el, openModal, closeModal, toast, confirmDelete, searchSelect } from "../ui.js";
 import { LIMITS } from "../config.js";
 import { state } from "../app.js";
 import { rankName } from "./oob.js";
@@ -108,34 +108,29 @@ export async function openUnitModal({ unit = null, force = null, readOnly = fals
       if (!count()) wrap.append(el("span", { class: "muted" }, "None yet"));
       warn.hidden = count() <= limit;
     };
-    const addSel = el("select", { class: "select select-sm" },
-      el("option", { value: "" }, `Add ${key === "honor_id" ? "battle honor" : key === "scar_id" ? "battle scar" : "requisition"}…`),
-      ...catalog.filter(keep).map((c) => el("option", { value: c.id }, c.name)));
-    const addBtn = el("button", {
-      class: "btn btn-sm", type: "button",
-      onclick: () => {
-        if (!addSel.value) return;
-        if (links.some((l) => !l._removed && l[key] === addSel.value)) return;
-        links.push({ [key]: addSel.value, _new: true });
-        addSel.value = "";
-        redraw();
-        onChange?.();
-      },
-    }, "Add");
-    // info button beside the picker: shows the selected item's details
-    // before it is added (requisition picker only, via showInfo)
-    const infoBtn = showInfo ? el("button", {
-      class: "chip-info", type: "button", "aria-label": "Details",
-      onclick: () => {
-        const item = catalog.find((c) => c.id === addSel.value);
+    const kindLabel = key === "honor_id" ? "battle honor" : key === "scar_id" ? "battle scar" : "requisition";
+    const add = (id) => {
+      if (!id) return;
+      if (links.some((l) => !l._removed && l[key] === id)) return;
+      links.push({ [key]: id, _new: true });
+      redraw();
+      onChange?.();
+    };
+    const addSel = searchSelect({
+      placeholder: `Add ${kindLabel}…`,
+      options: catalog.filter(keep).map((c) => ({ value: c.id, label: c.name })),
+      onPick: add,
+      // details on each row before adding (requisition picker only, via showInfo)
+      info: showInfo ? (id) => {
+        const item = catalog.find((c) => c.id === id);
         if (!item) return;
         overlayModal(item.name, el("div", { class: "agenda-info" },
           ...(item.cost != null ? [el("p", {}, `Cost: ${item.cost} RP`)] : []),
           ...(item.description ? [el("p", {}, item.description)] : [])));
-      },
-    }, "i") : null;
+      } : null,
+    });
     redraw();
-    return { node: el("div", {}, wrap, ...(readOnly ? [] : [el("div", { class: "chip-add" }, addSel, ...(infoBtn ? [infoBtn] : []), addBtn)]), warn), links, key, table };
+    return { node: el("div", {}, wrap, ...(readOnly ? [] : [el("div", { class: "chip-add" }, addSel)]), warn), links, key, table };
   };
   // honors apply when they are core rules (no scope), belong to this
   // crusade's type, or belong to the force's faction
