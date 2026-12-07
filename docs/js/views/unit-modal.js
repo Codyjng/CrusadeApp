@@ -22,7 +22,7 @@ function overlayModal(title, bodyNode) {
   return overlay;
 }
 
-export async function openUnitModal({ unit = null, force = null } = {}) {
+export async function openUnitModal({ unit = null, force = null, readOnly = false } = {}) {
   const [honors, scars, reqs, myHonors, myScars, myReqs] = await Promise.all([
     db.select("battle_honors", { order: "name" }),
     db.select("battle_scars", { order: "name" }),
@@ -47,6 +47,11 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
   const destroyed = el("input", { type: "checkbox", checked: !!unit?.is_destroyed });
   const active = el("input", { type: "checkbox", checked: unit?.is_active !== false });
   const titanic = el("input", { type: "checkbox", checked: !!unit?.is_titanic });
+  if (readOnly) {
+    for (const input of [name, pts, xp, tally, comp, enhance, notes, played, survived, kills, destroyed, active, titanic]) {
+      input.disabled = true;
+    }
+  }
 
   const xpWarn = el("p", { class: "rule-warn", hidden: true });
   const syncXp = () => {
@@ -91,10 +96,10 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
             onclick: () => overlayModal(item.name, el("div", { class: "agenda-info" },
               el("p", {}, item.description))),
           }, "i")] : []),
-          el("button", {
+          ...(readOnly ? [] : [el("button", {
             class: "chip-x", type: "button", "aria-label": "Remove",
             onclick: () => { l._removed = true; redraw(); onChange?.(); },
-          }, "×")));
+          }, "×")])));
       }
       if (!count()) wrap.append(el("span", { class: "muted" }, "None yet"));
       warn.hidden = count() <= limit;
@@ -114,7 +119,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
       },
     }, "Add");
     redraw();
-    return { node: el("div", {}, wrap, el("div", { class: "chip-add" }, addSel, addBtn), warn), links, key, table };
+    return { node: el("div", {}, wrap, ...(readOnly ? [] : [el("div", { class: "chip-add" }, addSel, addBtn)]), warn), links, key, table };
   };
   // honors apply when they are core rules (no scope), belong to this
   // crusade's type, or belong to the force's faction
@@ -213,6 +218,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     reqCtl.node,
     err,
     el("div", { class: "btn-row" },
+      ...(readOnly ? [el("button", { class: "btn", onclick: () => closeModal() }, "Close")] : [
       unit ? el("button", {
         class: "btn btn-danger", onclick: async () => {
           if (!(await confirmDelete("Delete this unit permanently? Its honors, scars and battle record are removed with it."))) return;
@@ -221,7 +227,8 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
         },
       }, "Delete") : null,
       el("button", { class: "btn", onclick: () => closeModal() }, "Cancel"),
-      el("button", { class: "btn btn-primary", onclick: save }, unit ? "Save unit" : "Add unit")));
+      el("button", { class: "btn btn-primary", onclick: save }, unit ? "Save unit" : "Add unit"),
+      ])));
 
   openModal(unit ? unit.name : "New unit", body, { wide: true });
 

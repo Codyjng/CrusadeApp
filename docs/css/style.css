@@ -450,6 +450,8 @@ td .tag { margin-left: 5px; }
   display: flex; flex-direction: column; gap: 8px;
 }
 .unit-card:hover { border-color: var(--brass-dim); background: var(--iron-3); }
+.unit-row-click { cursor: pointer; }
+.unit-row-click:hover td { background: var(--iron-2); }
 .unit-card-top { display: flex; justify-content: space-between; gap: 15px; }
 .unit-name {
   font-weight: 600;

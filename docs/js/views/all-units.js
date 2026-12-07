@@ -4,6 +4,7 @@ import { db } from "../db.js";
 import { el } from "../ui.js";
 import { state } from "../app.js";
 import { rankFor, rankName } from "./oob.js";
+import { openUnitModal } from "./unit-modal.js";
 
 let allFilter = { search: "", active: "", force: "", sort: "" };
 let allView = "cards";
@@ -53,7 +54,11 @@ export async function render(content) {
     const showTally = state.campaign?.scoring_type === "tyrannic_war";
     const showScars = state.campaign?.show_ooa_scars !== false;
     const force = forceById[u.force_id];
-    return el("div", { class: "unit-card" },
+    const canEdit = state.isLeader || force?.player_id === state.me.id;
+    const open = () => openUnitModal({ unit: u, force, readOnly: !canEdit });
+    return el("div", { class: "unit-card", role: "button", tabindex: "0",
+      onclick: open,
+      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } } },
       el("div", { class: "unit-card-top" },
         el("span", { class: "unit-name" }, u.name),
         el("span", { class: "unit-pts" }, `${u.points ?? 0} pts`)),
@@ -92,7 +97,11 @@ export async function render(content) {
         const force = forceById[u.force_id];
         const status = rankName(u.xp ?? 0)
           + (showScars && ooa > 0 && !u.is_destroyed ? ` · ${ooa}× OOA` : "");
-        return el("tr", {},
+        const canEdit = state.isLeader || force?.player_id === state.me.id;
+        const open = () => openUnitModal({ unit: u, force, readOnly: !canEdit });
+        return el("tr", { class: "unit-row-click", role: "button", tabindex: "0",
+          onclick: open,
+          onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } } },
           el("td", { class: "unit-table-name" }, u.name),
           el("td", {}, force?.name ?? ""),
           el("td", {}, String(u.xp ?? 0)),
