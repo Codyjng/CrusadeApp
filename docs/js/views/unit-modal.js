@@ -122,8 +122,20 @@ export async function openUnitModal({ unit = null, force = null, readOnly = fals
         onChange?.();
       },
     }, "Add");
+    // info button beside the picker: shows the selected item's details
+    // before it is added (requisition picker only, via showInfo)
+    const infoBtn = showInfo ? el("button", {
+      class: "chip-info", type: "button", "aria-label": "Details",
+      onclick: () => {
+        const item = catalog.find((c) => c.id === addSel.value);
+        if (!item) return;
+        overlayModal(item.name, el("div", { class: "agenda-info" },
+          ...(item.cost != null ? [el("p", {}, `Cost: ${item.cost} RP`)] : []),
+          ...(item.description ? [el("p", {}, item.description)] : [])));
+      },
+    }, "i") : null;
     redraw();
-    return { node: el("div", {}, wrap, ...(readOnly ? [] : [el("div", { class: "chip-add" }, addSel, addBtn)]), warn), links, key, table };
+    return { node: el("div", {}, wrap, ...(readOnly ? [] : [el("div", { class: "chip-add" }, addSel, ...(infoBtn ? [infoBtn] : []), addBtn)]), warn), links, key, table };
   };
   // honors apply when they are core rules (no scope), belong to this
   // crusade's type, or belong to the force's faction
