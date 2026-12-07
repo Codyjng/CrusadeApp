@@ -360,14 +360,31 @@ export async function render(content) {
                 [r.detail, r.date ? fmtDate(r.date) : ""].filter(Boolean).join(" · ") || "—"))))
         : el("p", { class: "muted" }, "No battle spends recorded yet.")));
   };
-  const rpCard = statCard(`${force.requisition_points ?? 0}`, "Requisition points");
+  const setRp = async (next) => {
+    try {
+      await db.update("forces", { requisition_points: next }, { id: force.id });
+      force.requisition_points = next;
+    } catch (e) { toast(e.message ?? "Could not update requisition points", "error"); }
+  };
+  const rpCard = el("div", { class: "stat-card currency-card" },
+    stepperControl({
+      label: "Requisition points",
+      value: force.requisition_points ?? 0,
+      canEdit: true, showLabel: false,
+      onChange: setRp,
+    }),
+    el("span", { class: "stat-label" }, "Requisition points"),
+    el("span", { class: "stat-hint" }, "history"));
   rpCard.classList.add("stat-clickable");
   rpCard.setAttribute("role", "button");
   rpCard.setAttribute("tabindex", "0");
-  rpCard.setAttribute("aria-label", "Requisition points history");
-  rpCard.append(el("span", { class: "stat-hint" }, "history"));
-  rpCard.addEventListener("click", openRpHistory);
+  rpCard.setAttribute("aria-label", "Requisition points: stepper changes the balance, click for history");
+  rpCard.addEventListener("click", (e) => {
+    if (e.target.closest(".tau-point")) return;
+    openRpHistory();
+  });
   rpCard.addEventListener("keydown", (e) => {
+    if (e.target.closest(".tau-point")) return;
     if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openRpHistory(); }
   });
 
