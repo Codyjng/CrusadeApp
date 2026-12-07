@@ -767,6 +767,7 @@ function unitCard(u, honorLinks, scarLinks, honorById, scarById) {
         }), "Active"),
       hCount ? el("span", { class: "tag tag-honor" }, `${hCount} honor${hCount > 1 ? "s" : ""}`) : null,
       showScars && sCount ? el("span", { class: "tag tag-scar" }, `${sCount} scar${sCount > 1 ? "s" : ""}`) : null,
+      (u.units_destroyed_total ?? 0) > 0 ? el("span", { class: "tag tag-honor" }, `${u.units_destroyed_total} kill${u.units_destroyed_total > 1 ? "s" : ""}`) : null,
       showScars && ooa > 0 ? el("span", { class: "tag tag-ooa" }, `${ooa}× out of action`) : null,
       u.is_destroyed ? el("span", { class: "tag tag-dead" }, "Destroyed") : null));
 }
@@ -790,6 +791,7 @@ function unitList(rows, honorLinks, scarLinks, honorById, scarById) {
       el("th", {}, "XP"),
       el("th", {}, "CP"),
       el("th", {}, "Points"),
+      el("th", {}, "Kills"),
       el("th", {}, "Honors"),
       showScars ? el("th", {}, "Scars") : null,
       el("th", {}, "Rank"),)),
@@ -809,6 +811,7 @@ function unitList(rows, honorLinks, scarLinks, honorById, scarById) {
         el("td", {}, String(u.xp ?? 0)),
         el("td", {}, String(cpOf(u))),
         el("td", {}, String(u.points ?? 0)),
+        el("td", {}, String(u.units_destroyed_total ?? 0)),
         el("td", {}, String(hCount)),
         showScars ? el("td", {}, String(sCount)) : null,
         el("td", { class: u.is_destroyed ? "unit-table-dead" : "" }, status));

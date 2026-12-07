@@ -43,6 +43,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
   notes.value = unit?.notes ?? "";
   const played = el("input", { class: "input", type: "number", value: unit?.battles_played ?? 0 });
   const survived = el("input", { class: "input", type: "number", value: unit?.battles_survived ?? 0 });
+  const kills = el("input", { class: "input", type: "number", value: unit?.units_destroyed_total ?? 0 });
   const destroyed = el("input", { type: "checkbox", checked: !!unit?.is_destroyed });
   const active = el("input", { type: "checkbox", checked: unit?.is_active !== false });
   const titanic = el("input", { type: "checkbox", checked: !!unit?.is_titanic });
@@ -200,6 +201,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
     field("Unit composition", comp), field("Points", pts), field("Enhancements", enhance),
     el("h3", { class: "form-section" }, "Record"),
     el("div", { class: "grid-2" }, field("Battles played", played), field("Battles survived", survived)),
+    el("div", { class: "grid-2" }, field("Kills", kills)),
     el("div", { class: "check-row" },
       el("label", { class: "check" }, destroyed, "Destroyed"),
       el("label", { class: "check" }, active, "Active (on the roster)"),
@@ -232,6 +234,7 @@ export async function openUnitModal({ unit = null, force = null } = {}) {
       unit_composition: comp.value.trim() || null, enhancements: enhance.value.trim() || null,
       notes: notes.value.trim() || null,
       battles_played: +played.value || 0, battles_survived: +survived.value || 0,
+      units_destroyed_total: +kills.value || 0,
       is_destroyed: destroyed.checked, is_active: active.checked, is_titanic: titanic.checked,
     };
     if ((+played.value || 0) < (+survived.value || 0)) {
