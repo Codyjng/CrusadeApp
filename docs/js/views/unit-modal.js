@@ -23,6 +23,10 @@ function overlayModal(title, bodyNode) {
 }
 
 export async function openUnitModal({ unit = null, force = null, readOnly = false } = {}) {
+  // callers opening a unit from a card or list row may not know the force;
+  // fetch it so the RP balance and the RP refund/deduct on save always work
+  if (!force && unit)
+    force = (await db.select("forces", { eq: { id: unit.force_id } }))[0] ?? null;
   const [honors, scars, reqs, myHonors, myScars, myReqs] = await Promise.all([
     db.select("battle_honors", { order: "name" }),
     db.select("battle_scars", { order: "name" }),
