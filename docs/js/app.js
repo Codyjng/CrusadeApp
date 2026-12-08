@@ -163,7 +163,9 @@ async function render() {
     }, r.label));
   }
   foot.innerHTML = "";
-  foot.append(
+  // filter so a hidden button never reaches the DOM as the string "null";
+  // stacked order: name, new crusade (organizers only), sign out
+  const footItems = [
     el("div", { class: "who" }, state.me.name),
     state.isOrganizer
       ? el("button", {
@@ -174,7 +176,9 @@ async function render() {
     el("button", {
       class: "btn btn-ghost btn-sm",
       onclick: async () => { await db.signOut(); state.me = null; render(); },
-    }, "Sign out"));
+    }, "Sign out"),
+  ].filter(Boolean);
+  foot.append(...footItems);
 
   // crusade selector bar
   main.innerHTML = "";
