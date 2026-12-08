@@ -163,16 +163,13 @@ async function render() {
     }, r.label));
   }
   foot.innerHTML = "";
-  // filter so a hidden button never reaches the DOM as the string "null";
-  // stacked order: name, new crusade (organizers only), sign out
+  // every signed-in player can found their own crusade and become its leader
   const footItems = [
     el("div", { class: "who" }, state.me.name),
-    state.isOrganizer
-      ? el("button", {
-          class: "btn btn-ghost btn-sm sidebar-new-crusade",
-          onclick: () => openNewCrusadeModal(),
-        }, "+ New crusade")
-      : null,
+    el("button", {
+      class: "btn btn-ghost btn-sm sidebar-new-crusade",
+      onclick: () => openNewCrusadeModal(),
+    }, "+ New crusade"),
     el("button", {
       class: "btn btn-ghost btn-sm",
       onclick: async () => { await db.signOut(); state.me = null; render(); },
