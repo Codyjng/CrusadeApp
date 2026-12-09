@@ -115,14 +115,43 @@ export async function render(content) {
       onclick: async () => {
         if (!(await confirmDelete(`Delete the crusade "${state.campaign?.name ?? "Untitled"}" and everything in it? This cannot be undone.`))) return;
         try {
-          // forces are not cascaded from campaigns in the schema, so they
-          // go first; units, trackers and faction rows cascade off them
+          // the schema does not cascade every link off campaigns and forces,
+          // so the delete walks the graph in dependency order
           const fs = await db.select("forces", { eq: { campaign_id: state.campaignId } });
-          for (const f of fs) await db.remove("forces", { id: f.id });
-          await db.remove("campaigns", { id: state.campaignId });
+          const trs = [];
+          for (const f of fs)
+            for (const tr of await db.select("faction_goal_trackers", { eq: { force_id: f.id } }))
+              trs.push(tr);
+          const sys = [];
+          for (const tr of trs)
+            for (const s of await db.select("tau_systems", { eq: { tracker_id: tr.id } }))
+              sys.push(s);
+          // tau planets hang off trackers (targeted/conquered) or systems and
+          // both links lack cascades, so planets are removed first
+          const planets = new Map();
+          for (const tr of trs) {
+            for (const p of await db.select("tau_planets", { eq: { targeted_by_tracker: tr.id } })) planets.set(p.id, p);
+            for (const p of await db.select("tau_planets", { eq: { conquered_by_tracker: tr.id } })) planets.set(p.id, p);
+          }
+          for (const s of sys)
+            for (const p of await db.select("tau_planets", { eq: { system_id: s.id } })) planets.set(p.id, p);
+          const problems = [];
+          const attempt = async (fn, what) => {
+            try { await fn(); } catch { problems.push(what); }
+          };
+          for (const p of planets.values()) await attempt(() => db.remove("tau_planets", { id: p.id }), "a Tau planet");
+          for (const s of sys) await attempt(() => db.remove("tau_systems", { id: s.id }), "a Tau system");
+          for (const tr of trs) await attempt(() => db.remove("goal_currencies", { tracker_id: tr.id }), "a goal currency");
+          for (const tr of trs) await attempt(() => db.remove("faction_goal_trackers", { id: tr.id }), "a faction tracker");
+          for (const f of fs) await attempt(() => db.remove("goal_currencies", { force_id: f.id }), "a goal currency");
+          for (const b of await db.select("battles", { eq: { campaign_id: state.campaignId } }))
+            await db.remove("battles", { id: b.id }); // battle_participants cascade off battles
+          for (const f of fs) await db.remove("forces", { id: f.id }); // units cascade off forces
+          await db.remove("campaigns", { id: state.campaignId }); // members, alliances, phases, scoring, story sections cascade
           state.campaignId = null;
           state.campaign = null;
-          toast("Crusade deleted", "ok");
+          if (problems.length) toast(`Crusade deleted, but ${problems.length} tracking row(s) could not be removed: ${[...new Set(problems)].join(", ")}`, "error");
+          else toast("Crusade deleted", "ok");
           window.dispatchEvent(new HashChangeEvent("hashchange"));
         } catch (e) { toast(e.message ?? "Could not delete crusade", "error"); }
       },
