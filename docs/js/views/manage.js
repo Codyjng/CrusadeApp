@@ -105,8 +105,31 @@ export async function render(content) {
       el("label", { class: "check" },
         ooaScars, "Show out of action and battle scars")));
 
+  // ---- danger area ----
+  const dangerBlock = el("section", { class: "manage-block danger-block" },
+    el("h2", { class: "section-title" }, "Danger Area"),
+    el("p", { class: "muted" },
+      "Deleting the crusade removes its phases, alliances, members, battles and every order of battle in it. This cannot be undone."),
+    el("button", {
+      class: "btn btn-danger",
+      onclick: async () => {
+        if (!(await confirmDelete(`Delete the crusade "${state.campaign?.name ?? "Untitled"}" and everything in it? This cannot be undone.`))) return;
+        try {
+          // forces are not cascaded from campaigns in the schema, so they
+          // go first; units, trackers and faction rows cascade off them
+          const fs = await db.select("forces", { eq: { campaign_id: state.campaignId } });
+          for (const f of fs) await db.remove("forces", { id: f.id });
+          await db.remove("campaigns", { id: state.campaignId });
+          state.campaignId = null;
+          state.campaign = null;
+          toast("Crusade deleted", "ok");
+          window.dispatchEvent(new HashChangeEvent("hashchange"));
+        } catch (e) { toast(e.message ?? "Could not delete crusade", "error"); }
+      },
+    }, "Delete crusade"));
+
   content.append(el("h1", { class: "page-title" }, "Manage crusade"),
-    settingsBlock, phaseBlock, allianceBlock, memberBlock);
+    settingsBlock, phaseBlock, allianceBlock, memberBlock, dangerBlock);
 }
 
 // ---------------------------------------------------------------- modals
